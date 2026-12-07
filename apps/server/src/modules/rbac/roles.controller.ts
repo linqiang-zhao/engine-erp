@@ -1,0 +1,39 @@
+import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
+import {
+  PERMISSIONS,
+  updateRolePermissionsSchema,
+  type UpdateRolePermissionsRequest
+} from '@erp/shared';
+import { RequirePermissions } from '../../common/decorators/roles.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { RolesService } from './roles.service';
+
+@Controller()
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class RolesController {
+  constructor(private readonly rolesService: RolesService) {}
+
+  @Get('roles')
+  @RequirePermissions(PERMISSIONS.ROLE_MANAGE)
+  list() {
+    return this.rolesService.list();
+  }
+
+  @Put('roles/:name/permissions')
+  @RequirePermissions(PERMISSIONS.ROLE_MANAGE)
+  update(
+    @Param('name') name: Parameters<RolesService['updatePermissions']>[0],
+    @Body(new ZodValidationPipe(updateRolePermissionsSchema))
+    body: UpdateRolePermissionsRequest
+  ) {
+    return this.rolesService.updatePermissions(name, body.permissions);
+  }
+
+  @Get('permissions/catalog')
+  @RequirePermissions(PERMISSIONS.SETTINGS_VIEW)
+  catalog() {
+    return this.rolesService.catalog();
+  }
+}

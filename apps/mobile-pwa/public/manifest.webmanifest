@@ -1,0 +1,17 @@
+{
+  "name": "工程项目管理系统",
+  "short_name": "项目驾驶舱",
+  "description": "用于看板、审批与报表查询的移动端 PWA",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F8FC",
+  "theme_color": "#2563EB",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

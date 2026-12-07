@@ -1,0 +1,46 @@
+import { ROLES } from '@erp/shared';
+import {
+  boolean,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uuid
+} from 'drizzle-orm/pg-core';
+import { primaryId, timestamps } from './base';
+
+export const userRoleEnum = pgEnum('user_role', ROLES);
+
+export const users = pgTable('users', {
+  id: primaryId(),
+  email: text('email').notNull().unique(),
+  phone: text('phone').unique(),
+  passwordHash: text('password_hash').notNull(),
+  displayName: text('display_name').notNull(),
+  role: userRoleEnum('role').notNull().default('member'),
+  mfaSecret: text('mfa_secret'),
+  mfaEnabled: boolean('mfa_enabled').notNull().default(false),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  version: integer('version').notNull().default(1),
+  ...timestamps()
+});
+
+export const roles = pgTable('roles', {
+  id: primaryId(),
+  name: text('name').notNull().unique(),
+  description: text('description'),
+  permissions: text('permissions').notNull().default('[]'),
+  ...timestamps()
+});
+
+export const sessions = pgTable('sessions', {
+  id: primaryId(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  refreshTokenHash: text('refresh_token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
