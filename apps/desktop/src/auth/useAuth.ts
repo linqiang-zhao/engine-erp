@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ROLES,
   resolvePermissions,
@@ -19,6 +19,7 @@ function fallbackUserFromToken(): MeResponse | null {
       email: typeof payload.email === 'string' ? payload.email : '',
       displayName: typeof payload.displayName === 'string' ? payload.displayName : '当前用户',
       role,
+      active: true,
       mfaEnabled: Boolean(payload.mfaEnabled),
       permissions: [...resolvePermissions(role)]
     };
@@ -31,17 +32,25 @@ function fallbackUserFromToken(): MeResponse | null {
 export function useAuth() {
   const [user, setUser] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const requestId = useRef(0);
+
+  const loadUser = useCallback(async () => {
+    const currentRequest = ++requestId.current;
+    setLoading(true);
+    try {
+      const me = await apiClient.get<MeResponse>('/auth/me');
+      if (currentRequest === requestId.current) setUser(me);
+    } catch (error) {
+      console.error('加载当前用户失败，使用本地会话', error);
+      if (currentRequest === requestId.current) setUser(fallbackUserFromToken());
+    } finally {
+      if (currentRequest === requestId.current) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    apiClient
-      .get<MeResponse>('/auth/me')
-      .then(setUser)
-      .catch((error: Error) => {
-        console.error('加载当前用户失败，使用本地会话', error);
-        setUser(fallbackUserFromToken());
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    void loadUser();
+  }, [loadUser]);
 
   const can = useCallback(
     (permission: string) =>
@@ -59,5 +68,5 @@ export function useAuth() {
     window.dispatchEvent(new CustomEvent('erp:switch-user'));
   }, []);
 
-  return { user, can, logout, switchUser, loading };
+  return { user, can, logout, switchUser, loading, reload: loadUser };
 }

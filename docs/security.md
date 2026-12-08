@@ -12,7 +12,8 @@
 - 访问令牌使用 JWT，刷新令牌使用单独密钥签发，并将哈希存储于 `sessions` 表。
 - RBAC 权限在服务端判定；角色包括 `super_admin`、`admin`、`manager`、`member`、`viewer`。
 - `super_admin` 是超级管理员，始终拥有全部权限，不能被降权；默认账号为 `superadmin@erp.local`，密码在 seed 中配置。
-- 角色权限存储在 `roles.permissions`，设置中心修改后由服务端守卫立即生效；管理员始终保留全部权限。
+- 角色权限存储在 `roles.permissions`，用户中心修改后由服务端守卫立即生效；管理员始终保留全部权限。
+- 数据权限范围存储在 `roles.data_scope`（`SELF` / `CURRENT_DEPT` / `DEPT_AND_BELOW` / `ALL`），按用户所属部门过滤项目、看板、审批与报表数据；用户归属部门存储在 `users.department_id`，部门树维护在 `departments` 表。
 - 菜单和按钮权限来自统一权限目录，前端仅做展示控制，服务端接口仍独立校验。
 - 管理员执行备份恢复、远程访问切换、用户角色变更等敏感操作时要求 MFA。
 

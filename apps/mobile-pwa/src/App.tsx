@@ -13,7 +13,7 @@ export default function App() {
   const [authenticated, setAuthenticated] = useState(() => Boolean(localStorage.getItem('erp.accessToken')));
   const [active, setActive] = useState('board');
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const { can, user, loading, logout, switchUser } = useAuth();
+  const { can, user, loading, logout, switchUser, reload } = useAuth();
 
   useEffect(() => {
     const handler = () => {
@@ -30,7 +30,7 @@ export default function App() {
     };
   }, []);
 
-  if (!authenticated) return <LoginPage onSuccess={() => setAuthenticated(true)} />;
+  if (!authenticated) return <LoginPage onSuccess={() => { void reload(); setAuthenticated(true); }} />;
 
   const allKeys = ['board', 'approvals', 'reports', 'settings'];
   const visibleKeys =

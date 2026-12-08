@@ -13,7 +13,9 @@ import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { BoardsModule } from './modules/boards/boards.module';
+import { DepartmentsModule } from './modules/departments/departments.module';
 import { HealthModule } from './modules/health/health.module';
+import { OaModule } from './modules/oa/oa.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { RbacModule } from './modules/rbac/rbac.module';
 import { ReportsModule } from './modules/reports/reports.module';
@@ -43,9 +45,11 @@ import { UsersModule } from './modules/users/users.module';
     CommonModule,
     AuthModule,
     UsersModule,
+    DepartmentsModule,
     ProjectsModule,
     BoardsModule,
     ApprovalsModule,
+    OaModule,
     ReportsModule,
     RbacModule,
     HealthModule,

@@ -22,6 +22,27 @@
       "when": 1796420000000,
       "tag": "0002_user_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796430000000,
+      "tag": "0003_user_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796637227839,
+      "tag": "0004_lush_madrox",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796723600000,
+      "tag": "0005_department",
+      "breakpoints": true
     }
   ]
 }

@@ -9,8 +9,10 @@ import {
   uuid
 } from 'drizzle-orm/pg-core';
 import { primaryId, timestamps } from './base';
+import { departments } from './departments';
 
 export const userRoleEnum = pgEnum('user_role', ROLES);
+export const dataScopeEnum = pgEnum('data_scope', ['SELF', 'CURRENT_DEPT', 'DEPT_AND_BELOW', 'ALL']);
 
 export const users = pgTable('users', {
   id: primaryId(),
@@ -19,6 +21,9 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   displayName: text('display_name').notNull(),
   role: userRoleEnum('role').notNull().default('member'),
+  departmentId: uuid('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  active: boolean('active').notNull().default(true),
+  lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   mfaSecret: text('mfa_secret'),
   mfaEnabled: boolean('mfa_enabled').notNull().default(false),
   failedAttempts: integer('failed_attempts').notNull().default(0),
@@ -32,6 +37,7 @@ export const roles = pgTable('roles', {
   name: text('name').notNull().unique(),
   description: text('description'),
   permissions: text('permissions').notNull().default('[]'),
+  dataScope: dataScopeEnum('data_scope').notNull().default('SELF'),
   ...timestamps()
 });
 

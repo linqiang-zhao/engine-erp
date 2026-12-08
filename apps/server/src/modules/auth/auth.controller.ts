@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import {
+  changePasswordSchema,
   loginRequestSchema,
+  mfaEnableRequestSchema,
   mfaVerifySchema,
   refreshTokenSchema,
   registerRequestSchema,
@@ -60,7 +62,25 @@ export class AuthController {
 
   @Post('mfa/enable')
   @UseGuards(JwtAuthGuard)
-  enableMfa(@CurrentUser() user: RequestUser, @Body('code') code: string) {
-    return this.authService.enableMfa(user, code);
+  enableMfa(
+    @CurrentUser() user: RequestUser,
+    @Body(new ZodValidationPipe(mfaEnableRequestSchema)) body: Parameters<AuthService['enableMfa']>[1]
+  ) {
+    return this.authService.enableMfa(user, body);
+  }
+
+  @Post('mfa/disable')
+  @UseGuards(JwtAuthGuard)
+  disableMfa(@CurrentUser() user: RequestUser) {
+    return this.authService.disableMfa(user);
+  }
+
+  @Post('change-password')
+  @UseGuards(JwtAuthGuard)
+  changePassword(
+    @CurrentUser() user: RequestUser,
+    @Body(new ZodValidationPipe(changePasswordSchema)) body: Parameters<AuthService['changePassword']>[1]
+  ) {
+    return this.authService.changePassword(user, body);
   }
 }

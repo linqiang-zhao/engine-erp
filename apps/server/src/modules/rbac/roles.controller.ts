@@ -1,7 +1,9 @@
 import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
 import {
   PERMISSIONS,
+  updateRoleDataScopeSchema,
   updateRolePermissionsSchema,
+  type UpdateRoleDataScopeRequest,
   type UpdateRolePermissionsRequest
 } from '@erp/shared';
 import { RequirePermissions } from '../../common/decorators/roles.decorator';
@@ -29,6 +31,16 @@ export class RolesController {
     body: UpdateRolePermissionsRequest
   ) {
     return this.rolesService.updatePermissions(name, body.permissions);
+  }
+
+  @Put('roles/:name/data-scope')
+  @RequirePermissions(PERMISSIONS.ROLE_MANAGE)
+  updateDataScope(
+    @Param('name') name: Parameters<RolesService['updateDataScope']>[0],
+    @Body(new ZodValidationPipe(updateRoleDataScopeSchema))
+    body: UpdateRoleDataScopeRequest
+  ) {
+    return this.rolesService.updateDataScope(name, body.dataScope);
   }
 
   @Get('permissions/catalog')

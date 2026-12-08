@@ -10,6 +10,7 @@ test.beforeEach(async ({ page }) => {
       email: 'admin@erp.local',
       displayName: '张经理',
       role: 'admin',
+      active: true,
       mfaEnabled: false,
       permissions: ['board:view', 'approval:view', 'report:view', 'settings:view', 'approval:decide']
     })

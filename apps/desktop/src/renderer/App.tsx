@@ -2,11 +2,18 @@ import { useEffect, useState } from 'react';
 import {
   ClipboardCheck,
   FileBarChart,
+  KeyRound,
   LayoutDashboard,
+  Network,
   Server,
+  FilePlus2,
+  FileStack,
+  FileText,
+  Inbox,
   Settings2,
   ShieldCheck,
-  Sparkles
+  Sparkles,
+  Users
 } from 'lucide-react';
 import { AppShell, type NavItem } from '@erp/ui';
 import { clearSession } from '../api/client';
@@ -15,17 +22,48 @@ import { ApprovalsPage } from './pages/ApprovalsPage';
 import { BoardPage } from './pages/BoardPage';
 import { HostConsolePage } from './pages/HostConsolePage';
 import { LoginPage } from './pages/LoginPage';
+import { OaPage, type OaTab } from './pages/OaPage';
 import { ReportsPage } from './pages/ReportsPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, type SettingsTab } from './pages/SettingsPage';
 
 type RbacNavItem = NavItem & { permission?: string };
+
+const SETTINGS_CHILDREN: NavItem[] = [
+  { key: 'settings/users', label: '用户管理', icon: <Users size={16} /> },
+  { key: 'settings/departments', label: '部门管理', icon: <Network size={16} /> },
+  { key: 'settings/roles', label: '角色权限', icon: <ShieldCheck size={16} /> },
+  { key: 'settings/menus', label: '菜单权限', icon: <ClipboardCheck size={16} /> },
+  { key: 'settings/buttons', label: '按钮权限', icon: <Settings2 size={16} /> },
+  { key: 'settings/security', label: '个人安全', icon: <KeyRound size={16} /> }
+];
+
+const SETTINGS_TAB_BY_KEY: Record<string, SettingsTab> = {  'settings/users': '用户管理',
+  'settings/departments': '部门管理',
+  'settings/roles': '角色权限',
+  'settings/menus': '菜单权限',
+  'settings/buttons': '按钮权限',
+  'settings/security': '个人安全'
+};
+
+const OA_CHILDREN: NavItem[] = [
+  { key: 'oa/my', label: '我的申请', icon: <FilePlus2 size={16} /> },
+  { key: 'oa/approvals', label: 'OA 审批', icon: <Inbox size={16} /> },
+  { key: 'oa/forms', label: '表单管理', icon: <FileText size={16} /> }
+];
+
+const OA_TAB_BY_KEY: Record<string, OaTab> = {
+  'oa/my': '我的申请',
+  'oa/approvals': 'OA审批',
+  'oa/forms': '表单管理'
+};
 
 const allNavItems: RbacNavItem[] = [
   { key: 'board', label: '项目看板', icon: <LayoutDashboard size={18} />, permission: 'board:view' },
   { key: 'approvals', label: '审批中心', icon: <ClipboardCheck size={18} />, badge: 3, permission: 'approval:view' },
   { key: 'reports', label: '报表中心', icon: <FileBarChart size={18} />, permission: 'report:view' },
   { key: 'host', label: '主机控制台', icon: <Server size={18} />, permission: 'host:view' },
-  { key: 'settings', label: '设置中心', icon: <Settings2 size={18} />, permission: 'settings:view' }
+  { key: 'oa', label: 'OA 办公', icon: <FileStack size={18} />, permission: 'oa:view', children: OA_CHILDREN },
+  { key: 'settings', label: '用户中心', icon: <Settings2 size={18} />, permission: 'settings:view', children: SETTINGS_CHILDREN }
 ];
 
 function RightRail() {
@@ -96,7 +134,7 @@ function RightRail() {
 export default function App() {
   const [authenticated, setAuthenticated] = useState(() => Boolean(localStorage.getItem('erp.accessToken')));
   const [active, setActive] = useState('board');
-  const { user, can, loading, logout, switchUser } = useAuth();
+  const { user, can, loading, logout, switchUser, reload } = useAuth();
 
   useEffect(() => {
     const handler = () => {
@@ -113,21 +151,33 @@ export default function App() {
   }, []);
 
   if (!authenticated) {
-    return <LoginPage onSuccess={() => setAuthenticated(true)} />;
+    return <LoginPage onSuccess={() => { void reload(); setAuthenticated(true); }} />;
   }
 
   const navItems =
     loading || user?.role === 'super_admin'
       ? allNavItems
       : allNavItems.filter((item) => !item.permission || can(item.permission));
-  const activeKey = navItems.some((item) => item.key === active) ? active : (navItems[0]?.key ?? 'board');
+  const activeKey = navItems.some((item) => item.key === active || item.children?.some((child) => child.key === active))
+    ? active
+    : (navItems[0]?.key ?? 'board');
 
   const page = {
     board: <BoardPage />,
     approvals: <ApprovalsPage />,
     reports: <ReportsPage />,
     host: <HostConsolePage />,
-    settings: <SettingsPage />
+    oa: <OaPage />,
+    'oa/my': <OaPage tab="我的申请" />,
+    'oa/approvals': <OaPage tab="OA审批" />,
+    'oa/forms': <OaPage tab="表单管理" />,
+    settings: <SettingsPage />,
+    'settings/users': <SettingsPage tab="用户管理" />,
+    'settings/departments': <SettingsPage tab="部门管理" />,
+    'settings/roles': <SettingsPage tab="角色权限" />,
+    'settings/menus': <SettingsPage tab="菜单权限" />,
+    'settings/buttons': <SettingsPage tab="按钮权限" />,
+    'settings/security': <SettingsPage tab="个人安全" />
   }[activeKey] ?? <BoardPage />;
 
   return (

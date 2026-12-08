@@ -2,16 +2,22 @@ import { Inject, Injectable } from '@nestjs/common';
 import { approvals, projects, reportDailyStats, tasks, users } from '@erp/db';
 import { and, count, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { ReportFilter, ReportSummary } from '@erp/shared';
+import { DataScopeService } from '../../common/services/data-scope.service';
 import type { InjectedDatabase } from '../../database/database.module';
 import { DATABASE } from '../../database/database.module';
+import type { RequestUser } from '../../types/request-user.interface';
 
 @Injectable()
 export class ReportsService {
-  constructor(@Inject(DATABASE) private readonly db: InjectedDatabase) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: InjectedDatabase,
+    private readonly dataScope: DataScopeService
+  ) {}
 
-  async summary(filter: ReportFilter): Promise<ReportSummary> {
-    const taskFilters = this.taskConditions(filter);
-    const projectFilters = this.projectConditions(filter);
+  async summary(user: RequestUser, filter: ReportFilter): Promise<ReportSummary> {
+    const visibleIds = await this.dataScope.visibleUserIds(user);
+    const taskFilters = this.taskConditions(filter, visibleIds);
+    const projectFilters = this.projectConditions(filter, visibleIds);
     const viewFilters = this.viewConditions(filter);
 
     const trendRows = await this.db
@@ -35,10 +41,13 @@ export class ReportsService {
       .from(projects)
       .where(projectFilters.length ? and(...projectFilters) : undefined);
 
+    const pendingConditions = [eq(approvals.status, 'pending')];
+    const approvalScopeCondition = this.dataScope.scopeCondition(approvals.requesterId, visibleIds);
+    if (approvalScopeCondition) pendingConditions.push(approvalScopeCondition);
     const pendingRows = await this.db
       .select({ total: count() })
       .from(approvals)
-      .where(eq(approvals.status, 'pending'));
+      .where(and(...pendingConditions));
 
     const detailRows = await this.db
       .select({
@@ -82,8 +91,8 @@ export class ReportsService {
     };
   }
 
-  async exportCsv(filter: ReportFilter): Promise<string> {
-    const summary = await this.summary({ ...filter, page: 1, pageSize: 200 });
+  async exportCsv(user: RequestUser, filter: ReportFilter): Promise<string> {
+    const summary = await this.summary(user, { ...filter, page: 1, pageSize: 200 });
     const header = '任务ID,项目,任务,状态,负责人,更新时间';
     const rows = summary.details.map((item) =>
       [
@@ -100,8 +109,10 @@ export class ReportsService {
     return [header, ...rows].join('\n');
   }
 
-  private taskConditions(filter: ReportFilter) {
+  private taskConditions(filter: ReportFilter, visibleUserIds: string[] | null) {
     const conditions = [];
+    const scopeCondition = this.dataScope.scopeCondition(tasks.createdBy, visibleUserIds);
+    if (scopeCondition) conditions.push(scopeCondition);
     if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));
     if (filter.taskStatus) conditions.push(eq(tasks.status, filter.taskStatus));
     if (filter.ownerId) conditions.push(eq(tasks.assigneeId, filter.ownerId));
@@ -110,8 +121,10 @@ export class ReportsService {
     return conditions;
   }
 
-  private projectConditions(filter: ReportFilter) {
+  private projectConditions(filter: ReportFilter, visibleUserIds: string[] | null) {
     const conditions = [];
+    const scopeCondition = this.dataScope.scopeCondition(projects.createdBy, visibleUserIds);
+    if (scopeCondition) conditions.push(scopeCondition);
     if (filter.projectId) conditions.push(eq(projects.id, filter.projectId));
     if (filter.projectStatus) conditions.push(eq(projects.status, filter.projectStatus));
     if (filter.from) conditions.push(gte(projects.createdAt, filter.from));

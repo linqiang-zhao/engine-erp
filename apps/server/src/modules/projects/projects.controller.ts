@@ -33,8 +33,11 @@ export class ProjectsController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.PROJECT_VIEW)
-  list(@Query('projectId') projectId?: string) {
-    return this.projectsService.list(projectId);
+  list(
+    @CurrentUser() user: RequestUser,
+    @Query('projectId') projectId?: string
+  ) {
+    return this.projectsService.list(user, projectId);
   }
 
   @Get(':id')

@@ -22,10 +22,15 @@ export const PERMISSIONS = {
   REMOTE_TOGGLE: 'remote:toggle',
   AUDIT_VIEW: 'audit:view',
   USER_MANAGE: 'user:manage',
+  DEPARTMENT_MANAGE: 'department:manage',
   SETTINGS_VIEW: 'settings:view',
   ROLE_MANAGE: 'role:manage',
   MENU_MANAGE: 'menu:manage',
-  BUTTON_MANAGE: 'button:manage'
+  BUTTON_MANAGE: 'button:manage',
+  OA_VIEW: 'oa:view',
+  OA_FORM_MANAGE: 'oa:form:manage',
+  OA_SUBMIT: 'oa:submit',
+  OA_APPROVE: 'oa:approve'
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -47,7 +52,10 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     PERMISSIONS.REPORT_VIEW,
     PERMISSIONS.REPORT_EXPORT,
     PERMISSIONS.HOST_VIEW,
-    PERMISSIONS.SETTINGS_VIEW
+    PERMISSIONS.SETTINGS_VIEW,
+    PERMISSIONS.OA_VIEW,
+    PERMISSIONS.OA_SUBMIT,
+    PERMISSIONS.OA_APPROVE
   ],
   member: [
     PERMISSIONS.PROJECT_VIEW,
@@ -58,14 +66,17 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     PERMISSIONS.APPROVAL_VIEW,
     PERMISSIONS.APPROVAL_CREATE,
     PERMISSIONS.REPORT_VIEW,
-    PERMISSIONS.SETTINGS_VIEW
+    PERMISSIONS.SETTINGS_VIEW,
+    PERMISSIONS.OA_VIEW,
+    PERMISSIONS.OA_SUBMIT
   ],
   viewer: [
     PERMISSIONS.PROJECT_VIEW,
     PERMISSIONS.BOARD_VIEW,
     PERMISSIONS.APPROVAL_VIEW,
     PERMISSIONS.REPORT_VIEW,
-    PERMISSIONS.SETTINGS_VIEW
+    PERMISSIONS.SETTINGS_VIEW,
+    PERMISSIONS.OA_VIEW
   ]
 };
 
@@ -82,7 +93,8 @@ export const PERMISSION_CATALOG: readonly PermissionItem[] = [
   { code: PERMISSIONS.APPROVAL_VIEW, label: '审批中心', group: 'menu', description: '查看审批中心页面' },
   { code: PERMISSIONS.REPORT_VIEW, label: '报表中心', group: 'menu', description: '查看报表中心页面' },
   { code: PERMISSIONS.HOST_VIEW, label: '主机控制台', group: 'menu', description: '查看主机运行状态' },
-  { code: PERMISSIONS.SETTINGS_VIEW, label: '设置中心', group: 'menu', description: '访问个人与系统设置' },
+  { code: PERMISSIONS.SETTINGS_VIEW, label: '用户中心', group: 'menu', description: '访问用户中心与个人设置' },
+  { code: PERMISSIONS.OA_VIEW, label: 'OA 办公', group: 'menu', description: '访问 OA 办公与动态表单' },
   { code: PERMISSIONS.PROJECT_CREATE, label: '新建项目', group: 'button', description: '创建项目' },
   { code: PERMISSIONS.PROJECT_UPDATE, label: '编辑项目', group: 'button', description: '修改项目信息' },
   { code: PERMISSIONS.PROJECT_DELETE, label: '删除项目', group: 'button', description: '删除项目' },
@@ -97,15 +109,39 @@ export const PERMISSION_CATALOG: readonly PermissionItem[] = [
   { code: PERMISSIONS.BACKUP_RESTORE, label: '恢复备份', group: 'button', description: '从备份恢复数据库' },
   { code: PERMISSIONS.REMOTE_TOGGLE, label: '远程访问开关', group: 'button', description: '开启或关闭远程访问' },
   { code: PERMISSIONS.USER_MANAGE, label: '用户管理', group: 'button', description: '创建与维护系统用户' },
+  { code: PERMISSIONS.DEPARTMENT_MANAGE, label: '部门管理', group: 'button', description: '维护部门树与用户归属' },
   { code: PERMISSIONS.ROLE_MANAGE, label: '角色管理', group: 'button', description: '配置角色权限' },
   { code: PERMISSIONS.MENU_MANAGE, label: '菜单权限配置', group: 'button', description: '配置角色菜单权限' },
   { code: PERMISSIONS.BUTTON_MANAGE, label: '按钮权限配置', group: 'button', description: '配置角色按钮权限' },
+  { code: PERMISSIONS.OA_FORM_MANAGE, label: 'OA 表单设计', group: 'button', description: '创建与维护 OA 动态表单' },
+  { code: PERMISSIONS.OA_SUBMIT, label: 'OA 提交申请', group: 'button', description: '填写并提交 OA 动态表单' },
+  { code: PERMISSIONS.OA_APPROVE, label: 'OA 审批处理', group: 'api', description: '同意或驳回 OA 申请' },
   { code: PERMISSIONS.AUDIT_VIEW, label: '审计日志', group: 'api', description: '查看系统审计记录' }
 ];
 
 export function isSuperAdmin(role: Role): boolean {
   return role === 'super_admin';
 }
+
+/** 数据权限范围：按用户所属部门划分可见数据 */
+export const DATA_SCOPES = ['SELF', 'CURRENT_DEPT', 'DEPT_AND_BELOW', 'ALL'] as const;
+export type DataScope = (typeof DATA_SCOPES)[number];
+
+export const DATA_SCOPE_LABELS: Record<DataScope, string> = {
+  SELF: '个人数据',
+  CURRENT_DEPT: '当前部门',
+  DEPT_AND_BELOW: '部门及以下',
+  ALL: '全部数据'
+};
+
+/** 各角色的默认数据范围（角色未单独配置时生效） */
+export const DEFAULT_ROLE_DATA_SCOPES: Record<Role, DataScope> = {
+  super_admin: 'ALL',
+  admin: 'ALL',
+  manager: 'DEPT_AND_BELOW',
+  member: 'SELF',
+  viewer: 'SELF'
+};
 
 export function resolvePermissions(role: Role, stored?: readonly string[] | null): readonly Permission[] {
   if (isSuperAdmin(role)) return Object.values(PERMISSIONS);

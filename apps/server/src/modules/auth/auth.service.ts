@@ -2,15 +2,17 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { sessions, users } from '@erp/db';
+import { sessions, users, departments } from '@erp/db';
 import { and, eq, gt, or } from 'drizzle-orm';
 import * as argon2 from 'argon2';
 import { generateSecret, generateURI, verify } from 'otplib';
 import type {
+  ChangePasswordRequest,
   LoginRequest,
   LoginResponse,
   MeResponse,
   MfaChallenge,
+  MfaEnableRequest,
   MfaVerifyRequest,
   RefreshTokenRequest,
   RegisterRequest,
@@ -111,9 +113,11 @@ export class AuthService {
       throw new AppError('UNAUTHORIZED', 401);
     }
 
+    if (!user.active) throw new AppError('ACCOUNT_DISABLED', 403);
+
     await this.db
       .update(users)
-      .set({ failedAttempts: 0, lockedUntil: null, updatedAt: now })
+      .set({ failedAttempts: 0, lockedUntil: null, lastLoginAt: now, updatedAt: now })
       .where(eq(users.id, user.id));
 
     if (user.mfaEnabled) {
@@ -178,10 +182,10 @@ export class AuthService {
     return { secret, uri };
   }
 
-  async enableMfa(user: RequestUser, code: string): Promise<{ enabled: boolean }> {
+  async enableMfa(user: RequestUser, input: MfaEnableRequest): Promise<{ enabled: boolean }> {
     const found = await this.db.select().from(users).where(eq(users.id, user.id)).limit(1);
     if (!found[0]?.mfaSecret) throw new AppError('MFA_INVALID', 400);
-    const result = await verify({ secret: found[0].mfaSecret, token: code, epochTolerance: 30 });
+    const result = await verify({ secret: found[0].mfaSecret, token: input.code, epochTolerance: 30 });
     if (!result.valid) throw new AppError('MFA_INVALID', 400);
     await this.db
       .update(users)
@@ -190,15 +194,47 @@ export class AuthService {
     return { enabled: true };
   }
 
+  async disableMfa(user: RequestUser): Promise<{ enabled: boolean }> {
+    await this.db
+      .update(users)
+      .set({ mfaEnabled: false, mfaSecret: null, updatedAt: new Date() })
+      .where(eq(users.id, user.id));
+    return { enabled: false };
+  }
+
+  async changePassword(user: RequestUser, input: ChangePasswordRequest): Promise<{ changed: boolean }> {
+    const found = await this.db.select().from(users).where(eq(users.id, user.id)).limit(1);
+    const current = found[0];
+    if (!current || !(await argon2.verify(current.passwordHash, input.currentPassword))) {
+      throw new AppError('PASSWORD_INVALID', 400);
+    }
+    const passwordHash = await argon2.hash(input.newPassword, { type: argon2.argon2id });
+    await this.db
+      .update(users)
+      .set({ passwordHash, version: current.version + 1, updatedAt: new Date() })
+      .where(eq(users.id, user.id));
+    return { changed: true };
+  }
+
   async me(user: RequestUser): Promise<MeResponse> {
     const permissions = await this.rolePermissions.getPermissions(user.role);
+    const rows = await this.db
+      .select({ departmentId: users.departmentId, departmentName: departments.name })
+      .from(users)
+      .leftJoin(departments, eq(users.departmentId, departments.id))
+      .where(eq(users.id, user.id))
+      .limit(1);
+    const department = rows[0];
     return {
       id: user.id,
       email: user.email,
       phone: user.phone ?? undefined,
       displayName: user.displayName,
       role: user.role,
+      active: user.active,
       mfaEnabled: user.mfaEnabled,
+      departmentId: department?.departmentId ?? undefined,
+      departmentName: department?.departmentName ?? undefined,
       permissions: [...permissions]
     };
   }
@@ -206,17 +242,30 @@ export class AuthService {
   private async issueTokens(
     user: typeof users.$inferSelect
   ): Promise<LoginResponse> {
+    let departmentName: string | null = null;
+    if (user.departmentId) {
+      const depRows = await this.db
+        .select({ name: departments.name })
+        .from(departments)
+        .where(eq(departments.id, user.departmentId))
+        .limit(1);
+      departmentName = depRows[0]?.name ?? null;
+    }
+
     const sessionUser: SessionUser = {
       id: user.id,
       email: user.email,
       phone: user.phone ?? undefined,
       displayName: user.displayName,
       role: user.role,
-      mfaEnabled: user.mfaEnabled
+      active: user.active,
+      mfaEnabled: user.mfaEnabled,
+      departmentId: user.departmentId,
+      departmentName: departmentName ?? undefined
     };
 
     const accessToken = await this.jwt.signAsync(
-      { ...sessionUser, mfaVerified: true, remoteVerified: false },
+      { sub: user.id, ...sessionUser, mfaVerified: true, remoteVerified: false },
       {
         secret: this.config.get<string>('jwt.accessSecret'),
         expiresIn: ttlSeconds(this.config.get<string>('jwt.accessTtl'), 900)

@@ -2,7 +2,7 @@ import * as argon2 from 'argon2';
 import { eq } from 'drizzle-orm';
 import { ROLE_PERMISSIONS, ROLES } from '@erp/shared';
 import { db, pool } from './index';
-import { approvals, projects, roles, tasks, users } from './schema';
+import { approvals, departments, projects, roles, tasks, users } from './schema';
 
 const adminEmail = process.env.SEED_ADMIN_EMAIL ?? 'admin@erp.local';
 const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? 'Admin@123456';
@@ -33,6 +33,22 @@ async function run(): Promise<void> {
         updatedAt: new Date()
       })
       .where(eq(roles.name, role));
+  }
+
+  const rootDept = await db
+    .insert(departments)
+    .values({ name: '总公司', description: '示例根部门' })
+    .onConflictDoNothing()
+    .returning({ id: departments.id });
+  const rootDeptId = rootDept[0]?.id;
+  if (rootDeptId) {
+    await db
+      .insert(departments)
+      .values([
+        { name: '研发部', parentId: rootDeptId, description: '示例子部门' },
+        { name: '市场部', parentId: rootDeptId, description: '示例子部门' }
+      ])
+      .onConflictDoNothing();
   }
 
   const insertedAdmins = await db

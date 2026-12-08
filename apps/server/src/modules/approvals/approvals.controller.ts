@@ -24,11 +24,12 @@ export class ApprovalsController {
   @Get()
   @RequirePermissions(PERMISSIONS.APPROVAL_VIEW)
   list(
+    @CurrentUser() user: RequestUser,
     @Query('projectId') projectId?: string,
     @Query('status') status?: string,
     @Query('requesterId') requesterId?: string
   ) {
-    return this.approvalsService.list({
+    return this.approvalsService.list(user, {
       projectId,
       status: status && APPROVAL_STATUSES.includes(status as never) ? status : undefined,
       requesterId

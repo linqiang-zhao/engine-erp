@@ -6,6 +6,7 @@ export interface RequestUser {
   phone?: string;
   displayName: string;
   role: Role;
+  active: boolean;
   mfaEnabled: boolean;
   mfaVerified: boolean;
   remoteVerified: boolean;

@@ -31,6 +31,7 @@ export class JwtAuthGuard implements CanActivate {
         phone: payload.phone ? String(payload.phone) : undefined,
         displayName: String(payload.displayName),
         role: payload.role as RequestUser['role'],
+        active: payload.active === undefined ? true : Boolean(payload.active),
         mfaEnabled: Boolean(payload.mfaEnabled),
         mfaVerified: Boolean(payload.mfaVerified),
         remoteVerified: Boolean(payload.remoteVerified)

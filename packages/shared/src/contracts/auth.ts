@@ -34,6 +34,19 @@ export const mfaVerifySchema = z.object({
 
 export type MfaVerifyRequest = z.infer<typeof mfaVerifySchema>;
 
+export const mfaEnableRequestSchema = z.object({
+  code: z.string().regex(/^\d{6}$/, '验证码必须是 6 位数字')
+});
+
+export type MfaEnableRequest = z.infer<typeof mfaEnableRequestSchema>;
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(8).max(128),
+  newPassword: z.string().min(8).max(128)
+});
+
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
+
 export const refreshTokenSchema = z.object({
   refreshToken: z.string().min(16)
 });
@@ -46,7 +59,10 @@ export const sessionUserSchema = z.object({
   email: z.string().email(),
   displayName: z.string().min(1),
   role: z.enum(ROLES),
-  mfaEnabled: z.boolean()
+  active: z.boolean(),
+  mfaEnabled: z.boolean(),
+  departmentId: z.string().uuid().nullable().optional(),
+  departmentName: z.string().nullable().optional()
 });
 
 export type SessionUser = z.infer<typeof sessionUserSchema>;

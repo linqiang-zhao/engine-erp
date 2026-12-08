@@ -24,14 +24,20 @@ export class BoardsController {
 
   @Get()
   @RequirePermissions(PERMISSIONS.BOARD_VIEW)
-  listBoards(@Query('projectId', new ZodValidationPipe(idSchema)) projectId: string) {
-    return this.boardsService.listBoards(projectId);
+  listBoards(
+    @CurrentUser() user: RequestUser,
+    @Query('projectId', new ZodValidationPipe(idSchema)) projectId: string
+  ) {
+    return this.boardsService.listBoards(user, projectId);
   }
 
   @Get('tasks')
   @RequirePermissions(PERMISSIONS.BOARD_VIEW)
-  listTasks(@Query('projectId', new ZodValidationPipe(idSchema)) projectId: string) {
-    return this.boardsService.listTasks(projectId);
+  listTasks(
+    @CurrentUser() user: RequestUser,
+    @Query('projectId', new ZodValidationPipe(idSchema)) projectId: string
+  ) {
+    return this.boardsService.listTasks(user, projectId);
   }
 
   @Post('tasks')

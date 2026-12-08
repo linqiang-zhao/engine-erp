@@ -10,6 +10,7 @@ test.beforeEach(async ({ page }) => {
       email: 'admin@erp.local',
       displayName: '张经理',
       role: 'admin',
+      active: true,
       mfaEnabled: false,
       permissions: ['board:view', 'approval:view', 'report:view', 'settings:view', 'approval:decide', 'report:export']
     })
@@ -28,5 +29,5 @@ test('底部导航包含看板、审批、报表', async ({ page }) => {
   await expect(page.locator('nav').getByRole('button', { name: '看板' })).toBeVisible();
   await expect(page.locator('nav').getByRole('button', { name: /审批/ })).toBeVisible();
   await expect(page.locator('nav').getByRole('button', { name: '报表' })).toBeVisible();
-  await expect(page.locator('nav').getByRole('button', { name: '设置' })).toBeVisible();
+  await expect(page.locator('nav').getByRole('button', { name: '用户中心' })).toBeVisible();
 });

@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
+import semiTheming from '@douyinfe/semi-vite-plugin';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -23,7 +24,7 @@ export default defineConfig({
     }
   },
   renderer: {
-    plugins: [react()],
+    plugins: [react(), semiTheming({ cssLayer: true })],
     resolve: {
       alias: {
         '@': resolve(root, 'src/renderer'),

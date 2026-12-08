@@ -10,7 +10,7 @@ const ITEMS = [
   { key: 'board', label: '看板', icon: LayoutDashboard },
   { key: 'approvals', label: '审批', icon: ClipboardCheck, badge: 3 },
   { key: 'reports', label: '报表', icon: FileBarChart },
-  { key: 'settings', label: '设置', icon: Settings2 }
+  { key: 'settings', label: '用户中心', icon: Settings2 }
 ];
 
 export function BottomNav({ active, onChange, visibleKeys }: BottomNavProps) {

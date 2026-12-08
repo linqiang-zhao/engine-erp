@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { projects } from '@erp/db';
 import { and, desc, eq } from 'drizzle-orm';
 import type { CreateProjectRequest, UpdateProjectRequest } from '@erp/shared';
+import { DataScopeService } from '../../common/services/data-scope.service';
 import { AppError } from '../../common/errors/app-error';
 import { toDateString } from '../../common/utils/date';
 import type { InjectedDatabase } from '../../database/database.module';
@@ -10,11 +11,20 @@ import type { RequestUser } from '../../types/request-user.interface';
 
 @Injectable()
 export class ProjectsService {
-  constructor(@Inject(DATABASE) private readonly db: InjectedDatabase) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: InjectedDatabase,
+    private readonly dataScope: DataScopeService
+  ) {}
 
-  list(projectId?: string) {
+  async list(user: RequestUser, projectId?: string) {
+    const visibleIds = await this.dataScope.visibleUserIds(user);
+    const conditions = [];
+    const scopeCondition = this.dataScope.scopeCondition(projects.createdBy, visibleIds);
+    if (scopeCondition) conditions.push(scopeCondition);
+    if (projectId) conditions.push(eq(projects.id, projectId));
+
     const query = this.db.select().from(projects).$dynamic();
-    if (projectId) query.where(eq(projects.id, projectId));
+    if (conditions.length) query.where(and(...conditions));
     return query.orderBy(desc(projects.updatedAt));
   }
 
