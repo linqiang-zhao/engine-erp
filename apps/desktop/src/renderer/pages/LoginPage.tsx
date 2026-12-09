@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Building2, LockKeyhole, Mail, ShieldCheck, Sparkles, UserPlus } from 'lucide-react';
-import type { LoginResponse, MfaChallenge } from '@erp/shared';
+import { showToast, type LoginResponse, type MfaChallenge } from '@erp/shared';
 import { apiClient, saveSession } from '../../api/client';
 
 interface LoginPageProps {
@@ -14,12 +14,10 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   const [displayName, setDisplayName] = useState('');
   const [challengeToken, setChallengeToken] = useState('');
   const [code, setCode] = useState('');
-  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const submitLogin = () => {
     setLoading(true);
-    setError('');
     apiClient
       .post<LoginResponse | MfaChallenge>('/auth/login', { account: email, password })
       .then((result) => {
@@ -30,13 +28,12 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         saveSession(result.accessToken, result.refreshToken);
         onSuccess();
       })
-      .catch((reason: Error) => setError(reason.message))
+      .catch((reason: Error) => showToast(reason.message, 'error'))
       .finally(() => setLoading(false));
   };
 
   const submitRegister = () => {
     setLoading(true);
-    setError('');
     apiClient
       .post<LoginResponse>('/auth/register', {
         account: email,
@@ -49,7 +46,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         saveSession(result.accessToken, result.refreshToken);
         onSuccess();
       })
-      .catch((reason: Error) => setError(reason.message))
+      .catch((reason: Error) => showToast(reason.message, 'error'))
       .finally(() => setLoading(false));
   };
 
@@ -61,7 +58,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         saveSession(result.accessToken, result.refreshToken);
         onSuccess();
       })
-      .catch((reason: Error) => setError(reason.message))
+      .catch((reason: Error) => showToast(reason.message, 'error'))
       .finally(() => setLoading(false));
   };
 
@@ -181,9 +178,6 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                   />
                 </span>
               </label>
-              {error ? (
-                <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{error}</p>
-              ) : null}
               <button
                 type="button"
                 onClick={mode === 'register' ? submitRegister : submitLogin}
@@ -194,7 +188,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
               </button>
               <button
                 type="button"
-                onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setError(''); }}
+                onClick={() => setMode(mode === 'register' ? 'login' : 'register')}
                 className="w-full cursor-pointer text-center text-xs font-medium text-blue-600 hover:underline"
               >
                 {mode === 'register' ? '已有账号？返回登录' : '还没有账号？注册访客账号'}

@@ -11,7 +11,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { StatusBadge } from '@erp/ui';
-import type { ModeSwitchRequest } from '@erp/shared';
+import { showToast, type ModeSwitchRequest } from '@erp/shared';
 import { useAuth } from '../../auth/useAuth';
 
 const STEPS = ['停止服务', '全量备份', '数据迁移校验', '切换模式', '创建回滚点'];
@@ -24,9 +24,9 @@ export function HostConsolePage() {
   const [wizardStep, setWizardStep] = useState(-1);
   const [backups, setBackups] = useState<Array<{ fileName: string; sizeBytes: number; createdAt: string }>>([]);
   const [tunnelEnabled, setTunnelEnabled] = useState(false);
-  const [message, setMessage] = useState('');
 
   const token = localStorage.getItem('erp.accessToken') ?? '';
+  const notify = (text: string) => showToast(text, 'success');
 
   useEffect(() => {
     window.electronAPI
@@ -61,16 +61,16 @@ export function HostConsolePage() {
       .switchMode(request)
       .then((result) => {
         setMode(result.mode);
-        setMessage(`已切换至${result.mode === 'host' ? '主机' : '客户端'}模式，回滚点已创建`);
+        notify(`已切换至${result.mode === 'host' ? '主机' : '客户端'}模式，回滚点已创建`);
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const checkHealth = () => {
     window.electronAPI
       .checkHealth()
       .then((result) => setHealth(result))
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const runBackup = () => {
@@ -78,11 +78,11 @@ export function HostConsolePage() {
     window.electronAPI
       .runBackup(token)
       .then((result) => {
-        setMessage(`备份完成：${result.fileName}`);
+        notify(`备份完成：${result.fileName}`);
         return window.electronAPI.listBackups(token);
       })
       .then(setBackups)
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const toggleRemote = () => {
@@ -91,9 +91,9 @@ export function HostConsolePage() {
       .toggleTunnel(token, !tunnelEnabled)
       .then((result) => {
         setTunnelEnabled(result.enabled);
-        setMessage(result.enabled ? '远程访问已开启' : '远程访问已关闭');
+        notify(result.enabled ? '远程访问已开启' : '远程访问已关闭');
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const cards = [
@@ -228,7 +228,6 @@ export function HostConsolePage() {
               <p className="mt-4 rounded-xl bg-white/70 p-3 text-xs text-amber-700">当前角色无权切换远程访问。</p>
             )}
           </div>
-          {message ? <p className="mt-3 text-xs text-blue-600">{message}</p> : null}
         </section>
       </div>
     </div>

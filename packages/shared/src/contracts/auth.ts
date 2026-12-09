@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ROLES } from '../permissions';
+import { roleNameSchema } from '../permissions';
 
 export const phoneSchema = z.string().regex(/^1[3-9]\d{9}$/, '手机号格式不正确');
 
@@ -58,7 +58,7 @@ export const sessionUserSchema = z.object({
   phone: z.string().optional(),
   email: z.string().email(),
   displayName: z.string().min(1),
-  role: z.enum(ROLES),
+  role: roleNameSchema,
   active: z.boolean(),
   mfaEnabled: z.boolean(),
   departmentId: z.string().uuid().nullable().optional(),

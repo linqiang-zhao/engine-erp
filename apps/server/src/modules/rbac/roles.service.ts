@@ -6,8 +6,10 @@ import {
   PERMISSION_CATALOG,
   ROLE_PERMISSIONS,
   ROLES,
-  isSuperAdmin,
+  hasFullPermissions,
   resolvePermissions,
+  type BuiltInRole,
+  type CreateRoleRequest,
   type DataScope,
   type Permission,
   type Role,
@@ -27,6 +29,13 @@ function parsePermissions(value: string | null): string[] {
   }
 }
 
+function normalizePermissions(permissions: string[]): Permission[] {
+  const valid = new Set<string>(PERMISSION_CATALOG.map((item) => item.code));
+  const invalid = permissions.find((item) => !valid.has(item));
+  if (invalid) throw new AppError('VALIDATION_ERROR', 400, `未知权限：${invalid}`);
+  return permissions.filter((item): item is Permission => valid.has(item));
+}
+
 @Injectable()
 export class RolesService {
   constructor(@Inject(DATABASE) private readonly db: InjectedDatabase) {}
@@ -34,41 +43,74 @@ export class RolesService {
   async list(): Promise<RoleDto[]> {
     const rows = await this.db.select().from(roles).orderBy(asc(roles.createdAt));
     const byName = new Map(rows.map((row) => [row.name, row]));
+    const names = [...new Set<string>([...ROLES, ...rows.map((row) => row.name)])];
 
-    return ROLES.map((name) => {
+    return names.map((name) => {
       const row = byName.get(name);
       const stored = parsePermissions(row?.permissions ?? null);
       return {
         name,
         description: row?.description ?? `${name} role`,
         permissions: [...resolvePermissions(name, stored)],
-        dataScope: row?.dataScope ?? DEFAULT_ROLE_DATA_SCOPES[name]
+        dataScope: hasFullPermissions(name)
+          ? DEFAULT_ROLE_DATA_SCOPES[name as BuiltInRole]
+          : row?.dataScope ?? DEFAULT_ROLE_DATA_SCOPES[name as BuiltInRole] ?? 'SELF'
       };
     });
   }
 
-  async updatePermissions(name: RoleDto['name'], permissions: string[]): Promise<RoleDto> {
-    if (isSuperAdmin(name)) {
-      throw new AppError('FORBIDDEN', 403, '超级管理员权限不可修改');
+  async createRole(input: CreateRoleRequest): Promise<RoleDto> {
+    if ((ROLES as readonly string[]).includes(input.name)) {
+      throw new AppError('VALIDATION_ERROR', 409, '内置角色不可重复创建');
     }
-    const valid = new Set<string>(PERMISSION_CATALOG.map((item) => item.code));
-    const invalid = permissions.find((item) => !valid.has(item));
-    if (invalid) throw new AppError('VALIDATION_ERROR', 400, `未知权限：${invalid}`);
+    const existing = await this.db
+      .select({ name: roles.name })
+      .from(roles)
+      .where(eq(roles.name, input.name))
+      .limit(1);
+    if (existing[0]) throw new AppError('VALIDATION_ERROR', 409, '角色名已存在');
 
-    const normalized: Permission[] = permissions.filter((item): item is Permission => valid.has(item));
-    const updated = await this.db
+    const permissions = normalizePermissions(input.permissions);
+    const description = input.description?.trim() || input.name;
+    const inserted = await this.db
+      .insert(roles)
+      .values({
+        name: input.name,
+        description,
+        permissions: JSON.stringify(permissions),
+        dataScope: input.dataScope
+      })
+      .returning({ name: roles.name, description: roles.description, dataScope: roles.dataScope });
+
+    const row = inserted[0];
+    return {
+      name: row.name,
+      description: row.description ?? description,
+      permissions,
+      dataScope: row.dataScope
+    };
+  }
+
+  async updatePermissions(name: RoleDto['name'], permissions: string[]): Promise<RoleDto> {
+    if (hasFullPermissions(name)) {
+      throw new AppError('FORBIDDEN', 403, '超级管理员与系统管理员权限不可修改');
+    }
+    const found = await this.db
+      .select({ description: roles.description })
+      .from(roles)
+      .where(eq(roles.name, name))
+      .limit(1);
+    if (!found[0]) throw new AppError('NOT_FOUND', 404, '角色不存在');
+
+    const normalized = normalizePermissions(permissions);
+    await this.db
       .update(roles)
       .set({ permissions: JSON.stringify(normalized), updatedAt: new Date() })
-      .where(eq(roles.name, name))
-      .returning({ name: roles.name, description: roles.description });
-
-    if (!updated[0]) {
-      throw new AppError('NOT_FOUND', 404);
-    }
+      .where(eq(roles.name, name));
 
     return {
       name,
-      description: updated[0].description ?? name,
+      description: found[0].description ?? name,
       permissions: normalized,
       dataScope: await this.getDataScope(name)
     };
@@ -76,8 +118,8 @@ export class RolesService {
 
   /** 配置角色的数据权限范围 */
   async updateDataScope(name: RoleDto['name'], dataScope: DataScope): Promise<RoleDto> {
-    if (isSuperAdmin(name)) {
-      throw new AppError('FORBIDDEN', 403, '超级管理员数据范围不可修改');
+    if (hasFullPermissions(name)) {
+      throw new AppError('FORBIDDEN', 403, '超级管理员与系统管理员数据范围不可修改');
     }
 
     const found = await this.db.select().from(roles).where(eq(roles.name, name)).limit(1);
@@ -104,12 +146,13 @@ export class RolesService {
   }
 
   private async getDataScope(name: Role): Promise<DataScope> {
+    if (hasFullPermissions(name)) return DEFAULT_ROLE_DATA_SCOPES[name as BuiltInRole];
     const found = await this.db
       .select({ dataScope: roles.dataScope })
       .from(roles)
       .where(eq(roles.name, name))
       .limit(1);
-    return found[0]?.dataScope ?? DEFAULT_ROLE_DATA_SCOPES[name];
+    return found[0]?.dataScope ?? DEFAULT_ROLE_DATA_SCOPES[name as BuiltInRole] ?? 'SELF';
   }
 
   catalog() {

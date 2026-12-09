@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { departments, users } from '@erp/db';
+import { departments, roles, users } from '@erp/db';
 import * as argon2 from 'argon2';
 import { and, asc, eq, ne, or } from 'drizzle-orm';
-import type { CreateUserRequest, Role, UpdateUserRequest } from '@erp/shared';
+import { ROLES, resolveDataScope, type CreateUserRequest, type Role, type UpdateUserRequest } from '@erp/shared';
 import { AppError } from '../../common/errors/app-error';
 import type { InjectedDatabase } from '../../database/database.module';
 import { DATABASE } from '../../database/database.module';
@@ -36,10 +36,21 @@ export class UsersService {
     if (found[0]) throw new AppError('EMAIL_EXISTS', 409);
   }
 
+  private async assertRole(role: Role): Promise<void> {
+    if ((ROLES as readonly string[]).includes(role)) return;
+    const found = await this.db
+      .select({ name: roles.name })
+      .from(roles)
+      .where(eq(roles.name, role))
+      .limit(1);
+    if (!found[0]) throw new AppError('VALIDATION_ERROR', 400, `未知角色：${role}`);
+  }
+
   async create(input: CreateUserRequest, actor: RequestUser) {
     if (input.role === 'super_admin' && actor.role !== 'super_admin') {
       throw new AppError('FORBIDDEN', 403, '只有超级管理员可以创建超级管理员账号');
     }
+    await this.assertRole(input.role);
     await this.ensureUnique(input.email, input.phone);
     if (input.departmentId) await this.assertDepartment(input.departmentId);
 
@@ -52,7 +63,9 @@ export class UsersService {
         phone: input.phone,
         passwordHash,
         displayName: input.displayName,
+        avatarUrl: input.avatarUrl ?? null,
         role: input.role,
+        dataScope: resolveDataScope(input.role, input.dataScope),
         departmentId: input.departmentId ?? null,
         active: true
       })
@@ -61,7 +74,9 @@ export class UsersService {
         email: users.email,
         phone: users.phone,
         displayName: users.displayName,
+        avatarUrl: users.avatarUrl,
         role: users.role,
+        dataScope: users.dataScope,
         departmentId: users.departmentId,
         active: users.active,
         createdAt: users.createdAt
@@ -76,7 +91,9 @@ export class UsersService {
         email: users.email,
         phone: users.phone,
         displayName: users.displayName,
+        avatarUrl: users.avatarUrl,
         role: users.role,
+        dataScope: users.dataScope,
         departmentId: users.departmentId,
         departmentName: departments.name,
         active: users.active,
@@ -94,22 +111,27 @@ export class UsersService {
     if (input.role === 'super_admin' && actor.role !== 'super_admin') {
       throw new AppError('FORBIDDEN', 403, '只有超级管理员可以设置超级管理员角色');
     }
+    if (input.role) await this.assertRole(input.role);
     if (target.id === actor.id && input.active === false) {
       throw new AppError('FORBIDDEN', 403, '不能停用当前登录账号');
     }
     if (input.departmentId) await this.assertDepartment(input.departmentId);
     await this.ensureUnique(input.email, input.phone, id);
 
+    const nextRole = input.role ?? target.role;
+    const dataScope = resolveDataScope(nextRole, input.dataScope ?? target.dataScope);
     const updated = await this.db
       .update(users)
-      .set({ ...input, updatedAt: new Date() })
+      .set({ ...input, role: nextRole, dataScope, updatedAt: new Date() })
       .where(eq(users.id, id))
       .returning({
         id: users.id,
         email: users.email,
         phone: users.phone,
         displayName: users.displayName,
+        avatarUrl: users.avatarUrl,
         role: users.role,
+        dataScope: users.dataScope,
         departmentId: users.departmentId,
         active: users.active,
         mfaEnabled: users.mfaEnabled,

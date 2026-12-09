@@ -117,6 +117,16 @@ export function AppShell({
         </div>
 
         <div className="ml-auto flex items-center gap-2">
+          <div className="mr-1 hidden items-center gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-2.5 py-1.5 shadow-sm sm:flex">
+            <span className="relative grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-blue-500 to-cyan-400 text-[10px] font-bold text-white shadow-sm">
+              项
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
+            </span>
+            <span className="leading-tight">
+              <span className="block text-xs font-semibold text-slate-800">项目管理系统</span>
+              <span className="block text-[10px] text-slate-500">服务器已连接</span>
+            </span>
+          </div>
           <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 lg:inline-flex">
             <ShieldCheck size={14} />
             {modeLabel}
@@ -179,10 +189,10 @@ export function AppShell({
             aria-label={collapsed ? '展开菜单' : '收起菜单'}
             aria-expanded={!collapsed}
             title={collapsed ? '展开菜单' : '收起菜单'}
-            className={clsx(
-              'group flex cursor-pointer items-center rounded-xl border border-slate-200/90 bg-white text-slate-500 shadow-sm transition-all duration-200 hover:border-blue-200 hover:bg-blue-50/70 hover:text-blue-600 hover:shadow-md',
-              collapsed ? 'mx-auto h-10 w-10 justify-center' : 'h-10 w-full justify-between px-3'
-            )}
+              className={clsx(
+                'sidebar-collapse-button group flex cursor-pointer items-center rounded-xl text-slate-500 transition-colors duration-200 hover:bg-blue-50/70 hover:text-blue-600',
+                collapsed ? 'mx-auto h-10 w-10 justify-center' : 'h-10 w-full justify-between px-3'
+              )}
           >
             <span className="flex items-center gap-2 text-xs font-semibold">
               {collapsed ? (
@@ -227,18 +237,27 @@ export function AppShell({
                   aria-expanded={hasChildren ? groupOpen : undefined}
                   title={collapsed && !hasChildren ? item.label : undefined}
                   className={clsx(
-                    'relative flex h-12 w-full cursor-pointer items-center rounded-xl text-sm font-medium transition-all duration-200',
+                    'relative flex h-12 w-full cursor-pointer items-center rounded-xl text-sm font-medium transition-colors duration-200',
                     collapsed ? 'justify-center px-0' : 'gap-3 px-3',
                     active || childActive
-                      ? 'bg-gradient-to-br from-blue-600 via-blue-600 to-blue-500 text-white shadow-lg shadow-blue-600/25 ring-1 ring-white/20'
-                      : 'text-slate-600 hover:bg-slate-100/90 hover:text-blue-600 hover:shadow-sm'
+                      ? 'bg-blue-50/90 text-blue-600'
+                      : 'text-slate-600 hover:bg-slate-100/90 hover:text-blue-600'
                   )}
                 >
+                  {active || childActive ? (
+                    <span
+                      aria-hidden="true"
+                      className={clsx(
+                        'absolute bg-blue-600',
+                        collapsed ? 'right-1 top-1 h-1.5 w-1.5 rounded-full' : 'bottom-2 left-0 top-2 w-0.5 rounded-full'
+                      )}
+                    />
+                  ) : null}
                   <span
                     className={clsx(
-                      'grid shrink-0 place-items-center rounded-lg transition-all duration-200',
+                      'grid shrink-0 place-items-center rounded-lg transition-colors duration-200',
                       collapsed ? 'h-8 w-8' : 'h-7 w-7',
-                      active || childActive ? 'bg-white/[0.12]' : 'bg-transparent group-hover:bg-white/80'
+                      active || childActive ? 'bg-blue-100/70' : 'bg-transparent group-hover:bg-white/80'
                     )}
                   >
                     {item.icon}
@@ -293,7 +312,7 @@ export function AppShell({
                               className={clsx(
                                 'flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-xs font-medium transition',
                                 childIsActive
-                                  ? 'bg-blue-50 text-blue-600 shadow-sm'
+                                  ? 'bg-blue-50 text-blue-600'
                                   : 'text-slate-500 hover:bg-slate-100 hover:text-blue-600'
                               )}
                             >
@@ -334,40 +353,6 @@ export function AppShell({
             );
           })}
         </nav>
-
-        <div className="absolute inset-x-3 bottom-5">
-          <div
-            className={clsx(
-              'group relative rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:border-blue-200 hover:shadow-md',
-              collapsed ? 'mx-auto w-12 p-1' : 'p-3'
-            )}
-          >
-            <div className={clsx('flex items-center', collapsed ? 'justify-center' : 'gap-3')}>
-              <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-blue-500 to-cyan-400 text-xs font-bold text-white shadow-md">
-                项
-                <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />
-              </span>
-              {collapsed ? null : (
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-800">项目管理系统</p>
-                  <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    服务器已连接
-                  </p>
-                </div>
-              )}
-            </div>
-            {collapsed ? (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 scale-95 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-xl transition-all duration-150 group-hover:scale-100 group-hover:opacity-100"
-              >
-                项目管理系统 · 服务器已连接
-                <span className="absolute -left-1 top-1/2 h-2 w-2 -translate-y-1/2 rotate-45 bg-slate-900" />
-              </span>
-            ) : null}
-          </div>
-        </div>
       </aside>
 
       <main

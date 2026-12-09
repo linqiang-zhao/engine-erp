@@ -1,4 +1,6 @@
 export * from './api-client';
+export * from './avatar';
+export * from './toast';
 export * from './permissions';
 export * from './errors/codes';
 export * from './validation/common';

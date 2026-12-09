@@ -1,6 +1,6 @@
 import * as argon2 from 'argon2';
 import { eq } from 'drizzle-orm';
-import { ROLE_PERMISSIONS, ROLES } from '@erp/shared';
+import { DEFAULT_ROLE_DATA_SCOPES, ROLE_PERMISSIONS, ROLES } from '@erp/shared';
 import { db, pool } from './index';
 import { approvals, departments, projects, roles, tasks, users } from './schema';
 
@@ -19,7 +19,8 @@ async function run(): Promise<void> {
       ROLES.map((role) => ({
         name: role,
         description: `${role} role`,
-        permissions: JSON.stringify(ROLE_PERMISSIONS[role])
+        permissions: JSON.stringify(ROLE_PERMISSIONS[role]),
+        dataScope: DEFAULT_ROLE_DATA_SCOPES[role]
       }))
     )
     .onConflictDoNothing();
@@ -30,6 +31,7 @@ async function run(): Promise<void> {
       .set({
         description: `${role} role`,
         permissions: JSON.stringify(ROLE_PERMISSIONS[role]),
+        dataScope: DEFAULT_ROLE_DATA_SCOPES[role],
         updatedAt: new Date()
       })
       .where(eq(roles.name, role));

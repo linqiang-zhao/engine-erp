@@ -10,10 +10,12 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@douyinfe/semi-icons": "^2.105.2",
-    "@douyinfe/semi-ui": "^2.105.2",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
     "@erp/shared": "workspace:*",
     "@erp/ui": "workspace:*",
+    "@mui/material": "^9.6.0",
+    "@mui/x-tree-view": "^9.19.0",
     "electron": "^33.2.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
@@ -22,7 +24,6 @@
     "recharts": "^2.15.0"
   },
   "devDependencies": {
-    "@douyinfe/semi-vite-plugin": "^2.105.2",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",

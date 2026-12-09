@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ROLES,
+  roleNameSchema,
+  hasFullPermissions,
   resolvePermissions,
   type MeResponse,
   type Role
@@ -13,7 +14,8 @@ function fallbackUserFromToken(): MeResponse | null {
 
   try {
     const payload = JSON.parse(atob(token.split('.')[1] ?? '')) as Record<string, unknown>;
-    const role: Role = ROLES.includes(payload.role as Role) ? (payload.role as Role) : 'viewer';
+    const parsedRole = roleNameSchema.safeParse(payload.role);
+    const role: Role = parsedRole.success ? parsedRole.data : 'viewer';
     return {
       id: typeof payload.id === 'string' ? payload.id : '',
       email: typeof payload.email === 'string' ? payload.email : '',
@@ -54,7 +56,7 @@ export function useAuth() {
 
   const can = useCallback(
     (permission: string) =>
-      user?.role === 'super_admin' || (user?.permissions.includes(permission) ?? false),
+      hasFullPermissions(user?.role ?? 'viewer') || (user?.permissions.includes(permission) ?? false),
     [user]
   );
 

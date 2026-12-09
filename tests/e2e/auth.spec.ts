@@ -131,4 +131,28 @@ test.describe('登录入口', () => {
     await expect(page.getByRole('button', { name: '报表', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '用户中心', exact: true })).toBeVisible();
   });
+
+  test('系统管理员即使权限列表为空也拥有全部菜单', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('erp.accessToken', 'test-token'));
+    await page.route('**/api/auth/me', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: '00000000-0000-4000-8000-000000000001',
+        email: 'admin@erp.local',
+        phone: '13800000001',
+        displayName: '系统管理员',
+        role: 'admin',
+        active: true,
+        mfaEnabled: false,
+        permissions: []
+      })
+    }));
+
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: '看板', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^审批/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: '报表', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '用户中心', exact: true })).toBeVisible();
+  });
 });

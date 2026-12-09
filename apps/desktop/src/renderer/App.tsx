@@ -15,6 +15,8 @@ import {
   Sparkles,
   Users
 } from 'lucide-react';
+import { Alert, Snackbar } from '@mui/material';
+import { hasFullPermissions, subscribeToast, type ToastEvent } from '@erp/shared';
 import { AppShell, type NavItem } from '@erp/ui';
 import { clearSession } from '../api/client';
 import { useAuth } from '../auth/useAuth';
@@ -25,6 +27,25 @@ import { LoginPage } from './pages/LoginPage';
 import { OaPage, type OaTab } from './pages/OaPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage, type SettingsTab } from './pages/SettingsPage';
+
+function ToastHost() {
+  const [toast, setToast] = useState<ToastEvent | null>(null);
+
+  useEffect(() => subscribeToast(setToast), []);
+
+  return (
+    <Snackbar
+      open={Boolean(toast)}
+      autoHideDuration={3200}
+      onClose={() => setToast(null)}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+    >
+      <Alert severity={toast?.kind ?? 'info'} variant="filled" onClose={() => setToast(null)}>
+        {toast?.message ?? ''}
+      </Alert>
+    </Snackbar>
+  );
+}
 
 type RbacNavItem = NavItem & { permission?: string };
 
@@ -151,11 +172,16 @@ export default function App() {
   }, []);
 
   if (!authenticated) {
-    return <LoginPage onSuccess={() => { void reload(); setAuthenticated(true); }} />;
+    return (
+      <>
+        <ToastHost />
+        <LoginPage onSuccess={() => { void reload(); setAuthenticated(true); }} />
+      </>
+    );
   }
 
   const navItems =
-    loading || user?.role === 'super_admin'
+    loading || hasFullPermissions(user?.role ?? 'viewer')
       ? allNavItems
       : allNavItems.filter((item) => !item.permission || can(item.permission));
   const activeKey = navItems.some((item) => item.key === active || item.children?.some((child) => child.key === active))
@@ -181,7 +207,9 @@ export default function App() {
   }[activeKey] ?? <BoardPage />;
 
   return (
-    <AppShell
+    <>
+      <ToastHost />
+      <AppShell
       brand="工程项目管理系统"
       modeLabel="客户端模式"
       userLabel={user?.displayName ?? '当前用户'}
@@ -192,7 +220,8 @@ export default function App() {
       onLogout={logout}
       rightRail={<RightRail />}
     >
-      {page}
-    </AppShell>
+        {page}
+      </AppShell>
+    </>
   );
 }

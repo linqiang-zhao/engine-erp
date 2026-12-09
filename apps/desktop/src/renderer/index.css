@@ -1,16 +1,6 @@
-@layer tailwind-base, semi, tailwind-components, tailwind-utils;
-
-@layer tailwind-base {
-  @tailwind base;
-}
-
-@layer tailwind-components {
-  @tailwind components;
-}
-
-@layer tailwind-utils {
-  @tailwind utilities;
-}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 :root {
   font-family: "Source Han Sans SC", "Noto Sans SC", system-ui, sans-serif;
@@ -43,4 +33,27 @@ body {
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* 所有按钮统一显示边框，并在键盘聚焦时变色 */
+button {
+  border-width: 1px;
+  border-style: solid;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+
+/* 导航菜单与侧栏收起按钮使用扁平样式，不套用全局按钮边框 */
+nav button,
+.sidebar-collapse-button {
+  border-width: 0;
+  border-style: none;
+  background-color: transparent;
+  box-shadow: none;
 }

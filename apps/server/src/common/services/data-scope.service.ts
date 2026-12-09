@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { departments, roles, users } from '@erp/db';
-import { DEFAULT_ROLE_DATA_SCOPES, type DataScope } from '@erp/shared';
+import { resolveDataScope, type DataScope } from '@erp/shared';
 import { eq, inArray, sql, type Column, type SQL } from 'drizzle-orm';
 import type { InjectedDatabase } from '../../database/database.module';
 import { DATABASE } from '../../database/database.module';
@@ -22,7 +22,7 @@ export class DataScopeService {
 
   async getContext(user: RequestUser): Promise<DataScopeContext> {
     const userRows = await this.db
-      .select({ departmentId: users.departmentId })
+      .select({ departmentId: users.departmentId, dataScope: users.dataScope })
       .from(users)
       .where(eq(users.id, user.id))
       .limit(1);
@@ -34,7 +34,7 @@ export class DataScopeService {
       .limit(1);
 
     return {
-      scope: roleRows[0]?.dataScope ?? DEFAULT_ROLE_DATA_SCOPES[user.role],
+      scope: resolveDataScope(user.role, userRows[0]?.dataScope, roleRows[0]?.dataScope),
       departmentId: userRows[0]?.departmentId ?? null
     };
   }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
-import type { LoginResponse, MfaChallenge } from '@erp/shared';
+import { showToast, type LoginResponse, type MfaChallenge } from '@erp/shared';
 import { apiClient, saveSession } from '../api/client';
 
 interface LoginPageProps {
@@ -14,7 +14,6 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   const [displayName, setDisplayName] = useState('');
   const [challengeToken, setChallengeToken] = useState('');
   const [code, setCode] = useState('');
-  const [error, setError] = useState('');
 
   const login = () => {
     apiClient
@@ -27,7 +26,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         saveSession(result.accessToken, result.refreshToken);
         onSuccess();
       })
-      .catch((reason: Error) => setError(reason.message));
+      .catch((reason: Error) => showToast(reason.message, 'error'));
   };
 
   const register = () => {
@@ -43,7 +42,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         saveSession(result.accessToken, result.refreshToken);
         onSuccess();
       })
-      .catch((reason: Error) => setError(reason.message));
+      .catch((reason: Error) => showToast(reason.message, 'error'));
   };
 
   const verify = () => {
@@ -53,7 +52,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
         saveSession(result.accessToken, result.refreshToken);
         onSuccess();
       })
-      .catch((reason: Error) => setError(reason.message));
+      .catch((reason: Error) => showToast(reason.message, 'error'));
   };
 
   return (
@@ -99,11 +98,10 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
               <LockKeyhole size={16} className="text-slate-400" />
               <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} className="h-12 flex-1 bg-transparent text-sm outline-none" placeholder="密码" />
             </label>
-            {error ? <p className="text-xs text-rose-600">{error}</p> : null}
             <button type="button" onClick={mode === 'register' ? register : login} className="h-12 w-full cursor-pointer rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 font-semibold text-white shadow-lg shadow-blue-500/25">
               {mode === 'register' ? '注册并登录' : '登录系统'}
             </button>
-            <button type="button" onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setError(''); }} className="w-full cursor-pointer text-center text-xs font-medium text-blue-600">
+            <button type="button" onClick={() => setMode(mode === 'register' ? 'login' : 'register')} className="w-full cursor-pointer text-center text-xs font-medium text-blue-600">
               {mode === 'register' ? '已有账号？返回登录' : '还没有账号？注册访客账号'}
             </button>
           </div>

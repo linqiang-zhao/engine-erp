@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Check,
+  ChevronDown,
+  ChevronRight,
   KeyRound,
   LogOut,
   Pencil,
@@ -15,11 +17,18 @@ import {
 import {
   DATA_SCOPES,
   DATA_SCOPE_LABELS,
+  DEFAULT_ROLE_DATA_SCOPES,
+  buildDepartmentTree,
+  cropAvatarToCircle,
+  hasFullPermissions,
+  showToast,
   type DataScope,
   type DepartmentDto,
+  type DepartmentTreeNode,
   type PermissionItem,
   type Role,
-  type RoleDto
+  type RoleDto,
+  type UploadAvatarResponse
 } from '@erp/shared';
 import { apiClient } from '../api/client';
 import { useAuth } from '../auth/useAuth';
@@ -30,7 +39,9 @@ interface UserRow {
   phone?: string | null;
   initialPassword?: string;
   displayName: string;
+  avatarUrl?: string | null;
   role: Role;
+  dataScope?: DataScope;
   departmentId?: string | null;
   departmentName?: string | null;
   active: boolean;
@@ -40,6 +51,7 @@ interface UserRow {
 }
 
 const TABS = ['账号', '用户', '部门', '角色', '菜单', '按钮'] as const;
+const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
 
 export function SettingsPage() {
   const { user, can, logout, switchUser, reload } = useAuth();
@@ -48,28 +60,36 @@ export function SettingsPage() {
   const [roles, setRoles] = useState<RoleDto[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
+  const [expandedDepts, setExpandedDepts] = useState<Set<string>>(() => new Set());
   const [role, setRole] = useState<Role>('admin');
   const [draft, setDraft] = useState<string[]>([]);
-  const [message, setMessage] = useState('');
-  const [form, setForm] = useState({ displayName: '', phone: '', email: '', role: 'viewer' as Role, departmentId: '' });
+  const [form, setForm] = useState({ displayName: '', phone: '', email: '', role: 'viewer' as Role, dataScope: 'SELF' as DataScope, departmentId: '', avatarUrl: '' });
   const [deptForm, setDeptForm] = useState({ name: '', parentId: '', description: '' });
   const [editingDeptId, setEditingDeptId] = useState<string | null>(null);
   const [deptDialogOpen, setDeptDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [formError, setFormError] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [mfaSetup, setMfaSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+  const notify = (text: string) => showToast(text, 'success');
 
   useEffect(() => {
-    apiClient.get<PermissionItem[]>('/permissions/catalog').then(setCatalog).catch((error: Error) => console.error(error));
-    apiClient.get<RoleDto[]>('/roles').then((rows) => {
-      setRoles(rows);
-      const found = rows.find((item) => item.name === role);
-      if (found) setDraft([...found.permissions]);
-    }).catch((error: Error) => console.error(error));
-  }, [role]);
+    if (can('settings:view')) {
+      apiClient.get<PermissionItem[]>('/permissions/catalog').then(setCatalog).catch((error: Error) => console.error(error));
+    }
+  }, [can]);
+
+  useEffect(() => {
+    if (can('role:manage')) {
+      apiClient.get<RoleDto[]>('/roles').then((rows) => {
+        setRoles(rows);
+        const found = rows.find((item) => item.name === role);
+        if (found) setDraft([...found.permissions]);
+      }).catch((error: Error) => console.error(error));
+    }
+  }, [can, role]);
 
   useEffect(() => {
     if (can('user:manage')) {
@@ -82,23 +102,34 @@ export function SettingsPage() {
     button: catalog.filter((item) => item.group === 'button')
   }), [catalog]);
 
-  useEffect(() => {
-    apiClient.get<DepartmentDto[]>('/departments').then(setDepartments).catch((error: Error) => console.error(error));
-  }, []);
+  const roleOptions = roles.length
+    ? roles.map((role) => role.name)
+    : ['super_admin', 'admin', 'manager', 'member', 'viewer'];
 
   useEffect(() => {
-    if (can('user:manage')) {
-      apiClient.get<UserRow[]>('/users').then(setUsers).catch((error: Error) => console.error(error));
+    if (can('settings:view')) {
+      apiClient.get<DepartmentDto[]>('/departments').then((rows) => {
+        setDepartments(rows);
+        setExpandedDepts(new Set(rows.map((item) => item.id)));
+      }).catch((error: Error) => console.error(error));
     }
   }, [can]);
+
+  const toggleDepartment = (id: string) => {
+    setExpandedDepts((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const departmentName = (id: string | null | undefined) =>
     id ? (departments.find((dept) => dept.id === id)?.name ?? '—') : '—';
 
   const openCreateUser = () => {
     setEditingId(null);
-    setForm({ displayName: '', phone: '', email: '', role: 'viewer', departmentId: '' });
-    setFormError('');
+    setForm({ displayName: '', phone: '', email: '', role: 'viewer', dataScope: 'SELF', departmentId: '', avatarUrl: '' });
     setDialogOpen(true);
   };
 
@@ -109,17 +140,49 @@ export function SettingsPage() {
       phone: item.phone ?? '',
       email: item.email,
       role: item.role,
-      departmentId: item.departmentId ?? ''
+      dataScope: item.dataScope ?? 'SELF',
+      departmentId: item.departmentId ?? '',
+      avatarUrl: item.avatarUrl ?? ''
     });
-    setFormError('');
     setDialogOpen(true);
   };
 
+  const uploadAvatar = async (file: File) => {
+    if (!AVATAR_TYPES.includes(file.type as (typeof AVATAR_TYPES)[number])) {
+      showToast('头像仅支持 JPG、PNG、WEBP 或 GIF 格式', 'error');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('头像文件不能超过 10MB', 'error');
+      return;
+    }
+    setUploadingAvatar(true);
+    try {
+      const croppedFile = await cropAvatarToCircle(file);
+      const dataUrl = await new Promise<string>((resolvePromise, rejectPromise) => {
+        const reader = new FileReader();
+        reader.onload = () => resolvePromise(String(reader.result));
+        reader.onerror = () => rejectPromise(new Error('读取头像失败'));
+        reader.readAsDataURL(croppedFile);
+      });
+      const contentBase64 = dataUrl.split(',')[1] ?? '';
+      const result = await apiClient.post<UploadAvatarResponse>('/uploads/avatar', {
+        fileName: croppedFile.name,
+        mimeType: 'image/png',
+        contentBase64
+      });
+      setForm((current) => ({ ...current, avatarUrl: result.url }));
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
   const submitUser = () => {
-    if (!form.displayName.trim()) return setFormError('请输入姓名');
-    if (!/^1[3-9]\d{9}$/.test(form.phone)) return setFormError('请输入正确的手机号');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return setFormError('请输入正确的邮箱');
-    setFormError('');
+    if (!form.displayName.trim()) return showToast('请输入姓名', 'error');
+    if (!/^1[3-9]\d{9}$/.test(form.phone)) return showToast('请输入正确的手机号', 'error');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return showToast('请输入正确的邮箱', 'error');
     const payload = { ...form, departmentId: form.departmentId || null };
     const request = editingId
       ? apiClient.patch<UserRow>(`/users/${editingId}`, payload)
@@ -131,16 +194,16 @@ export function SettingsPage() {
           ? current.map((item) => (item.id === editingId ? { ...item, ...result } : item))
           : [...current, result]);
         setDialogOpen(false);
-        setMessage(editingId ? '用户信息已更新' : `用户创建成功，初始密码：${result.initialPassword ?? 'Erp@123456'}`);
+        notify(editingId ? '用户信息已更新' : `用户创建成功，初始密码：${result.initialPassword ?? 'Erp@123456'}`);
       })
-      .catch((error: Error) => setFormError(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const resetPassword = (id: string) => {
     apiClient
       .post<{ id: string; initialPassword: string }>(`/users/${id}/reset-password`, {})
-      .then((result) => setMessage(`密码已重置：${result.initialPassword}`))
-      .catch((error: Error) => setMessage(error.message));
+      .then((result) => notify(`密码已重置：${result.initialPassword}`))
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const toggleActive = (item: UserRow) => {
@@ -148,9 +211,9 @@ export function SettingsPage() {
       .patch<UserRow>(`/users/${item.id}/active`, { active: !item.active })
       .then((updated) => {
         setUsers((current) => current.map((row) => (row.id === item.id ? { ...row, ...updated } : row)));
-        setMessage(updated.active ? '用户已启用' : '用户已停用');
+        notify(updated.active ? '用户已启用' : '用户已停用');
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const changeRole = (id: string, next: Role) => {
@@ -158,9 +221,9 @@ export function SettingsPage() {
       .patch(`/users/${id}/role`, { role: next })
       .then(() => {
         setUsers((current) => current.map((item) => (item.id === id ? { ...item, role: next } : item)));
-        setMessage('角色已更新');
+        notify('角色已更新');
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const save = () => {
@@ -168,9 +231,9 @@ export function SettingsPage() {
       .put<RoleDto>(`/roles/${role}/permissions`, { permissions: draft })
       .then((updated) => {
         setRoles((current) => current.map((item) => (item.name === updated.name ? updated : item)));
-        setMessage('权限已保存');
+        notify('权限已保存');
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const changeDataScope = (scope: DataScope) => {
@@ -178,9 +241,9 @@ export function SettingsPage() {
       .put<RoleDto>(`/roles/${role}/data-scope`, { dataScope: scope })
       .then((updated) => {
         setRoles((current) => current.map((item) => (item.name === updated.name ? updated : item)));
-        setMessage(`${role} 数据范围已更新为「${DATA_SCOPE_LABELS[scope]}」`);
+        notify(`${role} 数据范围已更新为「${DATA_SCOPE_LABELS[scope]}」`);
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const openCreateDepartment = () => {
@@ -196,7 +259,7 @@ export function SettingsPage() {
   };
 
   const submitDepartment = () => {
-    if (!deptForm.name.trim()) return setMessage('请输入部门名称');
+    if (!deptForm.name.trim()) return showToast('请输入部门名称', 'error');
     const payload = { name: deptForm.name.trim(), parentId: deptForm.parentId || null, description: deptForm.description || null };
     const request = editingDeptId
       ? apiClient.patch<DepartmentDto>(`/departments/${editingDeptId}`, payload)
@@ -207,9 +270,9 @@ export function SettingsPage() {
           ? current.map((item) => (item.id === editingDeptId ? result : item))
           : [...current, result]);
         setDeptDialogOpen(false);
-        setMessage(editingDeptId ? '部门信息已更新' : '部门创建成功');
+        notify(editingDeptId ? '部门信息已更新' : '部门创建成功');
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const removeDepartment = (item: DepartmentDto) => {
@@ -217,24 +280,24 @@ export function SettingsPage() {
       .delete(`/departments/${item.id}`)
       .then(() => {
         setDepartments((current) => current.filter((row) => row.id !== item.id));
-        setMessage(`部门「${item.name}」已删除`);
+        notify(`部门「${item.name}」已删除`);
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const changeMyDepartment = (departmentId: string) => {
     apiClient
       .patch('/users/me/department', { departmentId: departmentId || null })
       .then(() => {
-        setMessage('所属部门已更新');
+        notify('所属部门已更新');
         void reload();
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const changePassword = () => {
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setMessage('两次输入的新密码不一致');
+      showToast('两次输入的新密码不一致', 'error');
       return;
     }
     apiClient
@@ -244,13 +307,13 @@ export function SettingsPage() {
       })
       .then(() => {
         setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-        setMessage('密码已修改');
+        notify('密码已修改');
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const setupMfa = () => {
-    apiClient.post<{ secret: string; uri: string }>('/auth/mfa/setup', {}).then(setMfaSetup).catch((error: Error) => setMessage(error.message));
+    apiClient.post<{ secret: string; uri: string }>('/auth/mfa/setup', {}).then(setMfaSetup).catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const enableMfa = () => {
@@ -259,14 +322,51 @@ export function SettingsPage() {
       .then(() => {
         setMfaSetup(null);
         setMfaCode('');
-        setMessage('MFA 已启用');
+        notify('MFA 已启用');
       })
-      .catch((error: Error) => setMessage(error.message));
+      .catch((error: Error) => showToast(error.message, 'error'));
   };
 
   const disableMfa = () => {
-    apiClient.post('/auth/mfa/disable', {}).then(() => setMessage('MFA 已关闭')).catch((error: Error) => setMessage(error.message));
+    apiClient.post('/auth/mfa/disable', {}).then(() => notify('MFA 已关闭')).catch((error: Error) => showToast(error.message, 'error'));
   };
+
+  const renderDepartmentNodes = (nodes: DepartmentTreeNode[], level = 0) => (
+    <ul className={`space-y-2 ${level ? 'ml-3 border-l border-slate-200 pl-3' : ''}`}>
+      {nodes.map((node) => {
+        const expanded = expandedDepts.has(node.id);
+        const memberCount = users.filter((user) => user.departmentId === node.id).length;
+        return (
+          <li key={node.id}>
+            <div className="rounded-xl border border-slate-200/80 bg-white p-3 shadow-sm">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!node.children.length}
+                  onClick={() => toggleDepartment(node.id)}
+                  aria-label={`${expanded ? '收起' : '展开'}${node.name}`}
+                  className="grid h-6 w-6 cursor-pointer place-items-center rounded-md border border-slate-200 text-slate-500 disabled:cursor-default disabled:opacity-30"
+                >
+                  {node.children.length ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : null}
+                </button>
+                <Building2 size={14} className="text-blue-600" />
+                <span className="flex-1 text-sm font-semibold text-slate-800">{node.name}</span>
+                <span className="rounded-full bg-slate-50 px-2 py-0.5 text-[10px] text-slate-500">{memberCount} 人</span>
+              </div>
+              {node.description ? <p className="mt-1 pl-8 text-xs text-slate-500">{node.description}</p> : null}
+              {can('department:manage') ? (
+                <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2">
+                  <button type="button" onClick={() => openEditDepartment(node)} className="cursor-pointer rounded-lg border border-slate-200 py-2 text-[11px] text-slate-600"><Pencil size={12} className="inline" /> 编辑</button>
+                  <button type="button" onClick={() => removeDepartment(node)} className="cursor-pointer rounded-lg border border-rose-200 py-2 text-[11px] text-rose-600"><Trash2 size={12} className="inline" /> 删除</button>
+                </div>
+              ) : null}
+            </div>
+            {node.children.length && expanded ? renderDepartmentNodes(node.children, level + 1) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
     <div className="space-y-4 p-4">
@@ -283,7 +383,6 @@ export function SettingsPage() {
         ))}
       </div>
 
-      {message ? <p className="rounded-xl bg-blue-50 p-3 text-xs text-blue-700">{message}</p> : null}
 
       {tab === '账号' ? (
         <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
@@ -364,7 +463,14 @@ export function SettingsPage() {
             return (
               <div key={item.id} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-slate-800">{item.displayName}</p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    {item.avatarUrl ? (
+                      <img src={item.avatarUrl} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+                    ) : (
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-blue-100 text-xs font-bold text-blue-600">{item.displayName.slice(0, 1)}</span>
+                    )}
+                    <p className="truncate text-sm font-semibold text-slate-800">{item.displayName}</p>
+                  </div>
                   <span className={`rounded-full px-2 py-0.5 text-[10px] ${item.active ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>{item.active ? '正常' : '已停用'}</span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">{item.phone ?? '—'}</p>
@@ -373,11 +479,12 @@ export function SettingsPage() {
                   <Building2 size={12} className="text-slate-400" />
                   {item.departmentName ?? departmentName(item.departmentId)}
                 </p>
+                <p className="mt-1 text-xs text-slate-500">数据权限：{DATA_SCOPE_LABELS[item.dataScope ?? 'SELF']}</p>
                 <div className="mt-3 flex items-center justify-between">
                   <span className="text-xs text-slate-500">角色</span>
                   {can('user:manage') ? (
                     <select value={item.role} onChange={(event) => changeRole(item.id, event.target.value as Role)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs">
-                      {['super_admin', 'admin', 'manager', 'member', 'viewer'].map((value) => <option key={value}>{value}</option>)}
+                      {roleOptions.map((value) => <option key={value}>{value}</option>)}
                     </select>
                   ) : <span className="text-xs font-medium text-slate-800">{item.role}</span>}
                 </div>
@@ -401,34 +508,17 @@ export function SettingsPage() {
               <UserPlus size={16} /> 新增部门
             </button>
           ) : null}
-          {!departments.length ? (
+          {departments.length ? renderDepartmentNodes(buildDepartmentTree(departments)) : (
             <p className="rounded-2xl border border-slate-200/80 bg-white p-6 text-center text-xs text-slate-400 shadow-sm">暂无部门</p>
-          ) : null}
-          {departments.map((item) => {
-            const parent = item.parentId ? departments.find((dept) => dept.id === item.parentId)?.name : null;
-            const memberCount = users.filter((u) => u.departmentId === item.id).length;
-            return (
-              <div key={item.id} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800"><Building2 size={14} className="text-blue-600" />{item.name}</p>
-                  <span className="rounded-full bg-slate-50 px-2 py-0.5 text-[10px] text-slate-500">{memberCount} 人</span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">上级部门：{parent ?? '顶级部门'}</p>
-                {item.description ? <p className="mt-1 text-xs text-slate-500">{item.description}</p> : null}
-                {can('department:manage') ? (
-                  <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
-                    <button type="button" onClick={() => openEditDepartment(item)} className="cursor-pointer rounded-lg border border-slate-200 py-2 text-[11px] text-slate-600"><Pencil size={12} className="inline" /> 编辑</button>
-                    <button type="button" onClick={() => removeDepartment(item)} className="cursor-pointer rounded-lg border border-rose-200 py-2 text-[11px] text-rose-600"><Trash2 size={12} className="inline" /> 删除</button>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+          )}
         </section>
       ) : null}
 
       {tab === '角色' ? (
         <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+          {hasFullPermissions(role) ? (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-700">超级管理员与系统管理员始终拥有全部权限，配置不可修改</p>
+          ) : null}
           <div className="flex gap-2 overflow-x-auto">
             {roles.map((item) => (
               <button key={item.name} type="button" onClick={() => { setRole(item.name); setDraft([...item.permissions]); }} className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium ${role === item.name ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{item.name}</button>
@@ -442,7 +532,7 @@ export function SettingsPage() {
                 <button
                   key={scope}
                   type="button"
-                  disabled={role === 'super_admin' || !can('role:manage')}
+                  disabled={hasFullPermissions(role) || !can('role:manage')}
                   onClick={() => changeDataScope(scope)}
                   className={`cursor-pointer rounded-full px-3 py-1.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50 ${roles.find((item) => item.name === role)?.dataScope === scope ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}`}
                 >
@@ -453,14 +543,14 @@ export function SettingsPage() {
           </div>
           {catalog.map((item) => (
             <label key={item.code} className="flex cursor-pointer items-center gap-3 rounded-xl bg-slate-50 p-3">
-              <input type="checkbox" checked={draft.includes(item.code)} onChange={() => setDraft((current) => current.includes(item.code) ? current.filter((code) => code !== item.code) : [...current, item.code])} className="accent-blue-600" />
+              <input type="checkbox" checked={draft.includes(item.code)} disabled={hasFullPermissions(role)} onChange={() => setDraft((current) => current.includes(item.code) ? current.filter((code) => code !== item.code) : [...current, item.code])} className="accent-blue-600 disabled:cursor-not-allowed" />
               <span className="flex-1">
                 <span className="block text-sm font-medium text-slate-800">{item.label}</span>
                 <span className="block font-mono text-[10px] text-slate-400">{item.code}</span>
               </span>
             </label>
           ))}
-          <button type="button" onClick={save} disabled={!can('role:manage')} className="w-full cursor-pointer rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white disabled:opacity-50">保存权限</button>
+          <button type="button" onClick={save} disabled={!can('role:manage') || hasFullPermissions(role)} className="w-full cursor-pointer rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white disabled:opacity-50">保存权限</button>
         </section>
       ) : null}
 
@@ -491,17 +581,58 @@ export function SettingsPage() {
               <button type="button" onClick={() => setDialogOpen(false)} className="cursor-pointer text-xs text-slate-500">关闭</button>
             </div>
             <div className="mt-4 space-y-3">
+              <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                {form.avatarUrl ? (
+                  <img src={form.avatarUrl} alt="头像预览" className="h-12 w-12 shrink-0 rounded-full object-cover" />
+                ) : (
+                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-blue-100 text-sm font-bold text-blue-600">
+                    {form.displayName.trim().slice(0, 1) || '用'}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-medium text-slate-700">用户头像</span>
+                  <span className="mt-0.5 block text-[11px] text-slate-400">{uploadingAvatar ? '上传中…' : '点击选择图片，最大 10MB'}</span>
+                </span>
+                <input
+                  type="file"
+                  accept={AVATAR_TYPES.join(',')}
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void uploadAvatar(file);
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+              {form.avatarUrl ? (
+                <button type="button" onClick={() => setForm((current) => ({ ...current, avatarUrl: '' }))} className="cursor-pointer text-xs text-rose-600">移除头像</button>
+              ) : null}
               <input value={form.displayName} onChange={(event) => setForm({ ...form, displayName: event.target.value })} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none" placeholder="姓名" />
               <input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value.replace(/\D/g, '').slice(0, 11) })} inputMode="numeric" className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none" placeholder="手机号（登录账号）" />
               <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none" placeholder="邮箱" />
-              <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Role })} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none">
-                {['super_admin', 'admin', 'manager', 'member', 'viewer'].map((value) => <option key={value}>{value}</option>)}
+              <select
+                value={form.role}
+                onChange={(event) => {
+                  const nextRole = event.target.value as Role;
+                  const defaultScope = DEFAULT_ROLE_DATA_SCOPES[nextRole as keyof typeof DEFAULT_ROLE_DATA_SCOPES] ?? 'SELF';
+                  setForm({ ...form, role: nextRole, dataScope: hasFullPermissions(nextRole) ? 'ALL' : defaultScope });
+                }}
+                className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none"
+              >
+                {roleOptions.map((value) => <option key={value}>{value}</option>)}
+              </select>
+              <select
+                value={hasFullPermissions(form.role) ? 'ALL' : form.dataScope}
+                disabled={hasFullPermissions(form.role)}
+                onChange={(event) => setForm({ ...form, dataScope: event.target.value as DataScope })}
+                className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none disabled:opacity-60"
+              >
+                {DATA_SCOPES.map((scope) => <option key={scope} value={scope}>{DATA_SCOPE_LABELS[scope]}</option>)}
               </select>
               <select value={form.departmentId} onChange={(event) => setForm({ ...form, departmentId: event.target.value })} className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none">
                 <option value="">未分配部门</option>
                 {departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
               </select>
-              {formError ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{formError}</p> : null}
             </div>
             <button type="button" onClick={submitUser} className="mt-5 w-full cursor-pointer rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white">{editingId ? '保存修改' : '创建用户'}</button>
           </div>

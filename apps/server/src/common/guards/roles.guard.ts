@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { type Permission, type Role } from '@erp/shared';
+import { hasFullPermissions, type Permission, type Role } from '@erp/shared';
 import type { RequestUser } from '../../types/request-user.interface';
 import { MFA_KEY, PERMISSIONS_KEY, ROLES_KEY } from '../decorators/roles.decorator';
 import { RolePermissionService } from '../services/role-permission.service';
@@ -29,11 +29,11 @@ export class RolesGuard implements CanActivate {
       context.getClass()
     ]);
 
-    if (user.role !== 'admin' && requiredRoles?.length && !requiredRoles.includes(user.role)) {
+    if (!hasFullPermissions(user.role) && requiredRoles?.length && !requiredRoles.includes(user.role)) {
       throw new ForbiddenException();
     }
 
-    if (user.role !== 'admin' && requiredPermissions?.length) {
+    if (!hasFullPermissions(user.role) && requiredPermissions?.length) {
       const granted = await this.rolePermissions.getPermissions(user.role);
       if (!requiredPermissions.every((permission) => granted.includes(permission))) {
         throw new ForbiddenException();

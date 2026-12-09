@@ -30,3 +30,17 @@ export type DepartmentDto = z.infer<typeof departmentDtoSchema>;
 export interface DepartmentTreeNode extends DepartmentDto {
   children: DepartmentTreeNode[];
 }
+
+/** 按 parentId 将平铺部门列表组装成树；孤立节点作为根节点展示 */
+export function buildDepartmentTree(rows: readonly DepartmentDto[]): DepartmentTreeNode[] {
+  const nodes = new Map<string, DepartmentTreeNode>();
+  for (const row of rows) nodes.set(row.id, { ...row, children: [] });
+
+  const roots: DepartmentTreeNode[] = [];
+  for (const node of nodes.values()) {
+    const parent = node.parentId ? nodes.get(node.parentId) : undefined;
+    if (parent && parent !== node) parent.children.push(node);
+    else roots.push(node);
+  }
+  return roots;
+}

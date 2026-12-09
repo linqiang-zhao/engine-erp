@@ -1,5 +1,13 @@
+import { z } from 'zod';
+
+/** 内置角色。自定义角色以字符串形式存储在 roles 表中。 */
 export const ROLES = ['super_admin', 'admin', 'manager', 'member', 'viewer'] as const;
-export type Role = (typeof ROLES)[number];
+export type BuiltInRole = (typeof ROLES)[number];
+export type Role = string;
+
+export const roleNameSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{1,31}$/, '角色名需以小写字母开头，只能包含小写字母、数字和下划线');
 
 export const PERMISSIONS = {
   PROJECT_VIEW: 'project:view',
@@ -35,7 +43,7 @@ export const PERMISSIONS = {
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
-export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
+export const ROLE_PERMISSIONS: Record<BuiltInRole, readonly Permission[]> = {
   super_admin: Object.values(PERMISSIONS),
   admin: Object.values(PERMISSIONS),
   manager: [
@@ -123,19 +131,24 @@ export function isSuperAdmin(role: Role): boolean {
   return role === 'super_admin';
 }
 
+/** 拥有全部权限的角色：超级管理员与系统管理员，权限配置不能将其降权 */
+export function hasFullPermissions(role: Role): boolean {
+  return role === 'super_admin' || role === 'admin';
+}
+
 /** 数据权限范围：按用户所属部门划分可见数据 */
 export const DATA_SCOPES = ['SELF', 'CURRENT_DEPT', 'DEPT_AND_BELOW', 'ALL'] as const;
 export type DataScope = (typeof DATA_SCOPES)[number];
 
 export const DATA_SCOPE_LABELS: Record<DataScope, string> = {
-  SELF: '个人数据',
+  SELF: '个人',
   CURRENT_DEPT: '当前部门',
   DEPT_AND_BELOW: '部门及以下',
-  ALL: '全部数据'
+  ALL: '全部部门'
 };
 
 /** 各角色的默认数据范围（角色未单独配置时生效） */
-export const DEFAULT_ROLE_DATA_SCOPES: Record<Role, DataScope> = {
+export const DEFAULT_ROLE_DATA_SCOPES: Record<BuiltInRole, DataScope> = {
   super_admin: 'ALL',
   admin: 'ALL',
   manager: 'DEPT_AND_BELOW',
@@ -143,13 +156,23 @@ export const DEFAULT_ROLE_DATA_SCOPES: Record<Role, DataScope> = {
   viewer: 'SELF'
 };
 
+/** 用户级数据范围优先于角色配置；管理员与超级管理员始终为全部部门 */
+export function resolveDataScope(
+  role: Role,
+  userDataScope?: DataScope | null,
+  roleDataScope?: DataScope | null
+): DataScope {
+  if (hasFullPermissions(role)) return 'ALL';
+  return userDataScope ?? roleDataScope ?? DEFAULT_ROLE_DATA_SCOPES[role as BuiltInRole] ?? 'SELF';
+}
+
 export function resolvePermissions(role: Role, stored?: readonly string[] | null): readonly Permission[] {
-  if (isSuperAdmin(role)) return Object.values(PERMISSIONS);
+  if (hasFullPermissions(role)) return Object.values(PERMISSIONS);
   if (stored?.length) {
     const valid = new Set<string>(Object.values(PERMISSIONS));
     return stored.filter((item): item is Permission => valid.has(item));
   }
-  return ROLE_PERMISSIONS[role];
+  return ROLE_PERMISSIONS[role as BuiltInRole] ?? [];
 }
 
 export function hasPermission(

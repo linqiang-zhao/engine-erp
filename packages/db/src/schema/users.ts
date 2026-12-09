@@ -1,4 +1,3 @@
-import { ROLES } from '@erp/shared';
 import {
   boolean,
   integer,
@@ -11,7 +10,6 @@ import {
 import { primaryId, timestamps } from './base';
 import { departments } from './departments';
 
-export const userRoleEnum = pgEnum('user_role', ROLES);
 export const dataScopeEnum = pgEnum('data_scope', ['SELF', 'CURRENT_DEPT', 'DEPT_AND_BELOW', 'ALL']);
 
 export const users = pgTable('users', {
@@ -20,7 +18,9 @@ export const users = pgTable('users', {
   phone: text('phone').unique(),
   passwordHash: text('password_hash').notNull(),
   displayName: text('display_name').notNull(),
-  role: userRoleEnum('role').notNull().default('member'),
+  avatarUrl: text('avatar_url'),
+  role: text('role').notNull().default('member'),
+  dataScope: dataScopeEnum('data_scope').notNull().default('SELF'),
   departmentId: uuid('department_id').references(() => departments.id, { onDelete: 'set null' }),
   active: boolean('active').notNull().default(true),
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),

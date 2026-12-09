@@ -1,8 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Button, DatePicker, Input, InputNumber, Modal, Select, Tag, TextArea } from '@douyinfe/semi-ui';
-import { IconPlus } from '@douyinfe/semi-icons';
-import { Clock, FileText } from 'lucide-react';
-import type { FormDefinitionDto, FormField, FormSubmissionDto } from '@erp/shared';
+import {
+  Button,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Grow,
+  MenuItem,
+  Select,
+  TextField
+} from '@mui/material';
+import { Clock, FileText, Plus } from 'lucide-react';
+import { showToast, type FormDefinitionDto, type FormField, type FormSubmissionDto } from '@erp/shared';
 import { apiClient } from '../../api/client';
 import { useAuth } from '../../auth/useAuth';
 
@@ -19,14 +30,29 @@ const FIELD_TYPE_OPTIONS = [
   { value: 'select', label: '下拉选择' }
 ] as const;
 
-const STATUS_TAG: Record<string, { color: 'blue' | 'green' | 'red' | 'grey'; label: string }> = {
-  pending: { color: 'blue', label: '待审批' },
-  approved: { color: 'green', label: '已通过' },
-  rejected: { color: 'red', label: '已驳回' },
-  cancelled: { color: 'grey', label: '已取消' }
+const STATUS_TAG: Record<string, { color: 'info' | 'success' | 'error' | 'default'; label: string }> = {
+  pending: { color: 'info', label: '待审批' },
+  approved: { color: 'success', label: '已通过' },
+  rejected: { color: 'error', label: '已驳回' },
+  cancelled: { color: 'default', label: '已取消' }
 };
 
 const emptyFormDraft = { key: '', title: '', description: '', fields: [] as FormFieldDraft[] };
+
+function loadingIcon(loading: boolean) {
+  return loading ? <CircularProgress size={14} color="inherit" /> : null;
+}
+
+const dialogSlots = { transition: Grow };
+const dialogSlotProps = {
+  transition: {
+    timeout: { enter: 240, exit: 180 },
+    easing: {
+      enter: 'cubic-bezier(0.34, 1.2, 0.64, 1)',
+      exit: 'cubic-bezier(0.4, 0, 1, 1)'
+    }
+  }
+};
 
 interface FormFieldDraft {
   key: string;
@@ -38,7 +64,7 @@ interface FormFieldDraft {
 
 function renderStatusTag(status: string) {
   const meta = STATUS_TAG[status] ?? STATUS_TAG.pending;
-  return <Tag color={meta.color}>{meta.label}</Tag>;
+  return <Chip size="small" variant="outlined" color={meta.color} label={meta.label} />;
 }
 
 function formatValue(value: FieldValue): string {
@@ -54,51 +80,61 @@ function renderDynamicField(
   switch (field.type) {
     case 'textarea':
       return (
-        <TextArea
+        <TextField
+          size="small"
+          fullWidth
+          multiline
+          minRows={3}
+          slotProps={{ htmlInput: { maxLength: 1000 } }}
           value={typeof value === 'string' ? value : ''}
-          onChange={(text) => onChange(text)}
+          onChange={(event) => onChange(event.target.value)}
           placeholder={field.placeholder ?? `请输入${field.label}`}
-          maxCount={1000}
-          rows={3}
         />
       );
     case 'number':
       return (
-        <InputNumber
-          value={typeof value === 'number' ? value : undefined}
-          onChange={(input) => onChange(typeof input === 'number' ? input : Number(input))}
+        <TextField
+          size="small"
+          fullWidth
+          type="number"
+          value={typeof value === 'number' ? value : ''}
+          onChange={(event) => onChange(event.target.value === '' ? null : Number(event.target.value))}
           placeholder={field.placeholder ?? `请输入${field.label}`}
-          style={{ width: '100%' }}
         />
       );
     case 'date':
       return (
-        <DatePicker
+        <TextField
+          size="small"
+          fullWidth
           type="date"
-          format="yyyy-MM-dd"
-          onChange={(_, dateStr) => onChange(typeof dateStr === 'string' ? dateStr : String(dateStr))}
-          placeholder={field.placeholder ?? `请选择${field.label}`}
-          style={{ width: '100%' }}
+          slotProps={{ inputLabel: { shrink: true } }}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(event) => onChange(event.target.value)}
         />
       );
     case 'select':
       return (
         <Select
-          value={typeof value === 'string' ? value : undefined}
-          onChange={(selected) => onChange(String(selected))}
-          placeholder={field.placeholder ?? `请选择${field.label}`}
-          className="w-full"
+          size="small"
+          fullWidth
+          displayEmpty
+          value={typeof value === 'string' ? value : ''}
+          onChange={(event) => onChange(String(event.target.value))}
         >
+          <MenuItem value="" disabled>{field.placeholder ?? `请选择${field.label}`}</MenuItem>
           {(field.options ?? []).map((option) => (
-            <Select.Option key={option} value={option}>{option}</Select.Option>
+            <MenuItem key={option} value={option}>{option}</MenuItem>
           ))}
         </Select>
       );
     default:
       return (
-        <Input
+        <TextField
+          size="small"
+          fullWidth
           value={typeof value === 'string' ? value : ''}
-          onChange={(text) => onChange(text)}
+          onChange={(event) => onChange(event.target.value)}
           placeholder={field.placeholder ?? `请输入${field.label}`}
         />
       );
@@ -109,7 +145,6 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
   const { can, user } = useAuth();
   const [forms, setForms] = useState<FormDefinitionDto[]>([]);
   const [submissions, setSubmissions] = useState<FormSubmissionDto[]>([]);
-  const [message, setMessage] = useState('');
 
   const [activeFormKey, setActiveFormKey] = useState('');
   const [fillData, setFillData] = useState<FormDataMap>({});
@@ -121,9 +156,9 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
 
   const [designerOpen, setDesignerOpen] = useState(false);
   const [editingFormId, setEditingFormId] = useState<string | null>(null);
-  const [formError, setFormError] = useState('');
   const [formSaving, setFormSaving] = useState(false);
   const [formDraft, setFormDraft] = useState(emptyFormDraft);
+  const notify = (text: string) => showToast(text, 'success');
 
   const loadForms = () => {
     apiClient.get<FormDefinitionDto[]>('/oa/forms')
@@ -161,7 +196,7 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
     for (const field of activeForm.fields) {
       const value = fillData[field.key];
       if (field.required && (value === undefined || value === null || value === '')) {
-        setMessage(`请填写「${field.label}」`);
+        showToast(`请填写「${field.label}」`, 'error');
         return;
       }
     }
@@ -169,10 +204,10 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
     try {
       await apiClient.post('/oa/submissions', { formKey: activeForm.key, data: fillData });
       setFillData({});
-      setMessage('申请已提交，等待审批');
+      notify('申请已提交，等待审批');
       loadSubmissions('mine');
     } catch (error) {
-      setMessage((error as Error).message);
+      showToast((error as Error).message, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -195,10 +230,10 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
       });
       setDecision(null);
       setDecisionComment('');
-      setMessage(action === 'approved' ? '已同意该申请' : '已驳回该申请');
+      notify(action === 'approved' ? '已同意该申请' : '已驳回该申请');
       loadSubmissions('approvals');
     } catch (error) {
-      setMessage((error as Error).message);
+      showToast((error as Error).message, 'error');
     } finally {
       setDeciding(false);
     }
@@ -207,7 +242,6 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
   const openCreateForm = () => {
     setEditingFormId(null);
     setFormDraft({ key: '', title: '', description: '', fields: [{ key: '', label: '', type: 'text', required: false, options: [] }] });
-    setFormError('');
     setDesignerOpen(true);
   };
 
@@ -219,7 +253,6 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
       description: item.description ?? '',
       fields: item.fields.map((field) => ({ ...field, options: field.options ?? [] }))
     });
-    setFormError('');
     setDesignerOpen(true);
   };
 
@@ -231,19 +264,18 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
   };
 
   const saveForm = async () => {
-    if (!formDraft.title.trim()) return setFormError('请输入表单名称');
+    if (!formDraft.title.trim()) return showToast('请输入表单名称', 'error');
     if (!editingFormId && !/^[a-z][a-z0-9_]*$/.test(formDraft.key)) {
-      return setFormError('表单标识只能包含小写字母、数字和下划线，且以字母开头');
+      return showToast('表单标识只能包含小写字母、数字和下划线，且以字母开头', 'error');
     }
-    if (!formDraft.fields.length) return setFormError('至少添加一个字段');
+    if (!formDraft.fields.length) return showToast('至少添加一个字段', 'error');
     for (const field of formDraft.fields) {
-      if (!field.label.trim()) return setFormError('每个字段都需要填写名称');
-      if (!field.key.trim()) return setFormError('每个字段都需要填写标识');
+      if (!field.label.trim()) return showToast('每个字段都需要填写名称', 'error');
+      if (!field.key.trim()) return showToast('每个字段都需要填写标识', 'error');
       if (field.type === 'select' && field.options.filter(Boolean).length === 0) {
-        return setFormError(`「${field.label}」需要至少一个下拉选项`);
+        return showToast(`「${field.label}」需要至少一个下拉选项`, 'error');
       }
     }
-    setFormError('');
     setFormSaving(true);
     try {
       const payloadFields = formDraft.fields.map((field) => ({
@@ -270,9 +302,9 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
         ? current.map((item) => (item.id === editingFormId ? { ...item, ...result } : item))
         : [...current, result]);
       setDesignerOpen(false);
-      setMessage(editingFormId ? '表单定义已更新' : `表单「${result.title}」已创建`);
+      notify(editingFormId ? '表单定义已更新' : `表单「${result.title}」已创建`);
     } catch (error) {
-      setFormError((error as Error).message);
+      showToast((error as Error).message, 'error');
     } finally {
       setFormSaving(false);
     }
@@ -285,9 +317,9 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
         active: !item.active
       });
       setForms((current) => current.map((row) => (row.id === item.id ? { ...row, ...result } : row)));
-      setMessage(result.active ? `表单「${item.title}」已启用` : `表单「${item.title}」已停用`);
+      notify(result.active ? `表单「${item.title}」已启用` : `表单「${item.title}」已停用`);
     } catch (error) {
-      setMessage((error as Error).message);
+      showToast((error as Error).message, 'error');
     }
   };
 
@@ -301,13 +333,15 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
               <p className="mt-1 text-xs text-slate-500">选择 OA 表单，按字段填写后提交</p>
             </div>
             <Select
-              value={activeFormKey || undefined}
-              onChange={(value) => { setActiveFormKey(String(value)); resetFill(); }}
-              placeholder="选择表单"
-              className="sm:w-56"
+              size="small"
+              displayEmpty
+              value={activeFormKey}
+              onChange={(event) => { setActiveFormKey(String(event.target.value)); resetFill(); }}
+              sx={{ minWidth: 224 }}
             >
+              <MenuItem value="" disabled>选择表单</MenuItem>
               {forms.filter((item) => item.active).map((item) => (
-                <Select.Option key={item.key} value={item.key}>{item.title}</Select.Option>
+                <MenuItem key={item.key} value={item.key}>{item.title}</MenuItem>
               ))}
             </Select>
           </div>
@@ -329,7 +363,7 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
                 </label>
               ))}
               <div className="flex justify-end">
-                <Button type="primary" theme="solid" loading={submitting} onClick={submitForm}>
+                <Button variant="contained" disabled={submitting} startIcon={loadingIcon(submitting)} onClick={submitForm}>
                   提交申请
                 </Button>
               </div>
@@ -427,20 +461,16 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
                 </div>
                 {decision?.id === item.id ? (
                   <div className="mt-3 space-y-2">
-                    <Input
-                      value={decisionComment}
-                      onChange={setDecisionComment}
-                      placeholder="审批意见（可选）"
-                    />
+                    <TextField size="small" fullWidth value={decisionComment} onChange={(event) => setDecisionComment(event.target.value)} placeholder="审批意见（可选）" />
                     <div className="flex justify-end gap-2">
-                      <Button type="secondary" theme="light" disabled={deciding} onClick={() => setDecision(null)}>取消</Button>
-                      <Button type="danger" theme="light" loading={deciding} onClick={() => void decideSubmission('rejected')}>驳回</Button>
-                      <Button type="primary" theme="solid" loading={deciding} onClick={() => void decideSubmission('approved')}>同意</Button>
+                      <Button size="small" disabled={deciding} onClick={() => setDecision(null)}>取消</Button>
+                      <Button size="small" variant="outlined" color="error" disabled={deciding} startIcon={loadingIcon(deciding)} onClick={() => void decideSubmission('rejected')}>驳回</Button>
+                      <Button size="small" variant="contained" disabled={deciding} startIcon={loadingIcon(deciding)} onClick={() => void decideSubmission('approved')}>同意</Button>
                     </div>
                   </div>
                 ) : (
                   <div className="mt-3 flex justify-end">
-                    <Button type="primary" theme="solid" onClick={() => openDecide(item)}>处理</Button>
+                    <Button size="small" variant="contained" onClick={() => openDecide(item)}>处理</Button>
                   </div>
                 )}
               </article>
@@ -492,7 +522,7 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
           <h2 className="text-base font-semibold text-slate-900">表单管理</h2>
           <p className="mt-1 text-xs text-slate-500">定义 OA 动态表单的字段结构，启用后即可发起申请</p>
         </div>
-        <Button type="primary" theme="solid" icon={<IconPlus />} onClick={openCreateForm}>新建表单</Button>
+        <Button variant="contained" startIcon={<Plus size={16} />} onClick={openCreateForm}>新建表单</Button>
       </div>
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
@@ -519,16 +549,16 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
                 <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{item.key}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-slate-600">{item.fields.length}</td>
                 <td className="whitespace-nowrap px-4 py-3">
-                  <Tag color={item.active ? 'green' : 'grey'}>{item.active ? '已启用' : '已停用'}</Tag>
+                  <Chip size="small" variant="outlined" color={item.active ? 'success' : 'default'} label={item.active ? '已启用' : '已停用'} />
                 </td>
                 {can('oa:form:manage') ? (
                   <td className="whitespace-nowrap px-4 py-3">
                     <div className="flex gap-1.5">
-                      <Button type="secondary" theme="light" size="small" onClick={() => openEditForm(item)}>编辑</Button>
+                      <Button size="small" variant="outlined" onClick={() => openEditForm(item)}>编辑</Button>
                       <Button
-                        type={item.active ? 'danger' : 'primary'}
-                        theme="light"
                         size="small"
+                        variant="outlined"
+                        color={item.active ? 'error' : 'primary'}
                         onClick={() => void toggleFormActive(item)}
                       >
                         {item.active ? '停用' : '启用'}
@@ -545,33 +575,30 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
         </table>
       </div>
 
-      <Modal
-        title={editingFormId ? '编辑表单' : '新建表单'}
-        visible={designerOpen}
-        onCancel={() => setDesignerOpen(false)}
-        maskClosable={!formSaving}
-        closeOnEsc={!formSaving}
-        width={640}
-        footer={
-          <>
-            <Button type="secondary" theme="light" disabled={formSaving} onClick={() => setDesignerOpen(false)}>取消</Button>
-            <Button type="primary" theme="solid" loading={formSaving} onClick={saveForm}>
-              {editingFormId ? '保存修改' : '创建表单'}
-            </Button>
-          </>
-        }
+      <Dialog
+        open={designerOpen}
+        onClose={() => { if (!formSaving) setDesignerOpen(false); }}
+        maxWidth="md"
+        fullWidth
+        slots={dialogSlots}
+        slotProps={dialogSlotProps}
+        transitionDuration={{ enter: 240, exit: 180 }}
       >
-        <div className="mt-1 space-y-4">
+        <DialogTitle>{editingFormId ? '编辑表单' : '新建表单'}</DialogTitle>
+        <DialogContent>
+          <div className="mt-1 space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-slate-600">表单名称</span>
-              <Input value={formDraft.title} onChange={(value) => setFormDraft({ ...formDraft, title: value })} placeholder="如：请假申请" />
+              <TextField size="small" fullWidth value={formDraft.title} onChange={(event) => setFormDraft({ ...formDraft, title: event.target.value })} placeholder="如：请假申请" />
             </label>
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-slate-600">表单标识（创建后不可改）</span>
-              <Input
+              <TextField
+                size="small"
+                fullWidth
                 value={formDraft.key}
-                onChange={(value) => setFormDraft({ ...formDraft, key: value.toLowerCase().replace(/[^a-z0-9_]/g, '') })}
+                onChange={(event) => setFormDraft({ ...formDraft, key: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })}
                 disabled={Boolean(editingFormId)}
                 placeholder="如：leave_request"
               />
@@ -579,17 +606,16 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
           </div>
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium text-slate-600">描述（可选）</span>
-            <Input value={formDraft.description} onChange={(value) => setFormDraft({ ...formDraft, description: value })} placeholder="表单用途说明" />
+            <TextField size="small" fullWidth value={formDraft.description} onChange={(event) => setFormDraft({ ...formDraft, description: event.target.value })} placeholder="表单用途说明" />
           </label>
 
           <div>
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-medium text-slate-600">字段设计</span>
               <Button
-                type="tertiary"
-                theme="outline"
                 size="small"
-                icon={<IconPlus />}
+                variant="outlined"
+                startIcon={<Plus size={14} />}
                 onClick={() => setFormDraft((current) => ({
                   ...current,
                   fields: [...current.fields, { key: '', label: '', type: 'text', required: false, options: [] }]
@@ -602,23 +628,31 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
               {formDraft.fields.map((field, index) => (
                 <div key={index} className="rounded-xl border border-slate-100 p-3">
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <Input
+                    <TextField
+                      size="small"
+                      fullWidth
                       value={field.label}
-                      onChange={(value) => updateDraftField(index, { label: value })}
+                      onChange={(event) => updateDraftField(index, { label: event.target.value })}
                       placeholder="字段名称"
                     />
-                    <Input
+                    <TextField
+                      size="small"
+                      fullWidth
                       value={field.key}
-                      onChange={(value) => updateDraftField(index, { key: value.replace(/[^a-zA-Z0-9_]/g, '') })}
+                      onChange={(event) => updateDraftField(index, { key: event.target.value.replace(/[^a-zA-Z0-9_]/g, '') })}
                       disabled={Boolean(editingFormId)}
                       placeholder="字段标识"
                     />
                     <Select
+                      size="small"
+                      fullWidth
                       value={field.type}
-                      onChange={(value) => updateDraftField(index, { type: value as FormFieldDraft['type'] })}
-                      optionList={FIELD_TYPE_OPTIONS as never}
-                      className="w-full"
-                    />
+                      onChange={(event) => updateDraftField(index, { type: event.target.value as FormFieldDraft['type'] })}
+                    >
+                      {FIELD_TYPE_OPTIONS.map((option) => (
+                        <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
+                      ))}
+                    </Select>
                     <div className="flex items-center justify-end gap-2">
                       <label className="flex cursor-pointer items-center gap-1 text-xs text-slate-600">
                         <input
@@ -630,9 +664,9 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
                         必填
                       </label>
                       <Button
-                        type="danger"
-                        theme="light"
                         size="small"
+                        variant="outlined"
+                        color="error"
                         disabled={formDraft.fields.length <= 1}
                         onClick={() => setFormDraft((current) => ({
                           ...current,
@@ -644,10 +678,12 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
                     </div>
                   </div>
                   {field.type === 'select' ? (
-                    <Input
+                    <TextField
+                      size="small"
+                      fullWidth
                       className="mt-2"
                       value={field.options.join('，')}
-                      onChange={(value) => updateDraftField(index, { options: value.split(/[，,]/).map((option) => option.trim()) })}
+                      onChange={(event) => updateDraftField(index, { options: event.target.value.split(/[，,]/).map((option) => option.trim()) })}
                       placeholder="下拉选项，用中文逗号分隔"
                     />
                   ) : null}
@@ -656,9 +692,15 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
             </div>
           </div>
 
-          {formError ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{formError}</p> : null}
-        </div>
-      </Modal>
+          </div>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={formSaving} onClick={() => setDesignerOpen(false)}>取消</Button>
+          <Button variant="contained" disabled={formSaving} startIcon={loadingIcon(formSaving)} onClick={saveForm}>
+            {editingFormId ? '保存修改' : '创建表单'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </section>
   );
 
@@ -676,7 +718,6 @@ export function OaPage({ tab = '我的申请' }: { tab?: OaTab }) {
         </div>
       </section>
 
-      {message ? <p className="rounded-xl bg-blue-50 px-4 py-2 text-xs text-blue-700">{message}</p> : null}
 
       {tab === '我的申请' ? renderMyApplications() : null}
       {tab === 'OA审批' ? renderApprovals() : null}
